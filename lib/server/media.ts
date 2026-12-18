@@ -44,7 +44,20 @@ function getYtDlpCommand() {
 }
 
 export function getFfmpegPath() {
-  return ffmpegInstaller.path;
+  const directory = join(tmpdir(), "vr-clip-tools");
+  try {
+    // Some package managers skip install scripts during serverless builds.
+    // Keep the bundled executable usable without relying on its postinstall.
+    chmodSync(ffmpegInstaller.path, 0o755);
+    return ffmpegInstaller.path;
+  } catch {
+    // Lambda filesystems can be read-only; /tmp is writable at runtime.
+    mkdirSync(directory, { recursive: true });
+    const copy = join(directory, "ffmpeg");
+    copyFileSync(ffmpegInstaller.path, copy);
+    chmodSync(copy, 0o755);
+    return copy;
+  }
 }
 
 type RunOptions = {
