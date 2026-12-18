@@ -240,14 +240,27 @@ export default function Studio() {
   };
 
   const updateSettings = (patch: Partial<ClipSettings>) => setSettings((current) => ({ ...current, ...patch }));
+  function updateUrl(value: string) {
+    setUrl(value);
+    setFile(null);
+    setUploadId(null);
+    setAnalysis(null);
+    setRendered([]);
+    setPhase("idle");
+    setProgress(0);
+    setDemoMode(false);
+    setError("");
+    if (fileInput.current) fileInput.current.value = "";
+  }
   const openSettings = (tab: SettingsTab = "duration") => { setSettingsTab(tab); setSettingsOpen(true); };
   const settingsChanged = Boolean(analysis && analysisSettings !== JSON.stringify(settings));
   const filteredClips = useMemo(() => rendered.filter((clip) => `${clip.title} ${clip.reason}`.toLowerCase().includes(searchQuery.toLowerCase())), [rendered, searchQuery]);
 
   async function runAnalysis(demo = false) {
-    if (!demo && !file && !normalizeYouTubeUrl(url)) {
+    const normalizedUrl = normalizeYouTubeUrl(url);
+    if (!demo && !file && !normalizedUrl) {
       setError("Cole um link válido do YouTube ou selecione um vídeo para começar.");
-      setPhase("error");
+      setPhase(analysis ? "review" : "idle");
       return;
     }
     setError("");
@@ -268,7 +281,7 @@ export default function Studio() {
         response = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: demo ? "demo" : url, demo, settings }),
+          body: JSON.stringify({ url: demo ? "demo" : normalizedUrl || url, demo, settings }),
         });
       }
       const payload = await response.json();
@@ -281,7 +294,7 @@ export default function Studio() {
       notify(payload.analysis.selectionMethod === "demo" ? "Demonstração pronta para revisar." : "Seleção de clipes pronta para revisão.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Não foi possível analisar o vídeo.");
-      setPhase("error");
+      setPhase(analysis ? "review" : "idle");
     }
   }
 
@@ -293,7 +306,7 @@ export default function Studio() {
     }
     if (settingsChanged) {
       setError("As configurações mudaram. Analise o vídeo novamente para atualizar a seleção.");
-      setPhase("error");
+      setPhase("review");
       return;
     }
     setError("");
@@ -383,13 +396,17 @@ export default function Studio() {
 
   async function pasteLink() {
     try {
-      const text = await navigator.clipboard.readText();
+      const text = (await navigator.clipboard.readText()).trim();
       if (text) {
-        resetProject();
-        setUrl(text.trim());
+        updateUrl(text);
         notify("Link colado. Agora é só analisar.");
+      } else {
+        notify("O clipboard está vazio. Cole o link no campo de texto.");
       }
-    } catch { notify("Use Ctrl+V ou Cmd+V para colar o link."); }
+    } catch {
+      document.getElementById("youtube-url")?.focus();
+      notify("Toque no campo e use a opção Colar do teclado.");
+    }
   }
 
   function downloadAll() {
@@ -442,14 +459,32 @@ export default function Studio() {
               <div className="workspace-grid">
                 <section className="panel create-panel">
                   <div className="panel-top"><div className="panel-title"><span className="step-number">01</span><div><h2>Comece com um vídeo</h2><p>De onde vem a sua próxima grande ideia?</p></div></div><span className="soft-badge"><Youtube size={14} />YouTube</span></div>
-                  <div className={`url-field ${error ? "has-error" : ""}`}><Link2 size={20} /><input aria-label="Link do vídeo do YouTube" placeholder="Cole o link do YouTube aqui" value={url} onChange={(event) => { setUrl(event.target.value); setFile(null); setUploadId(null); setAnalysis(null); setRendered([]); setPhase("idle"); setDemoMode(false); setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") runAnalysis(); }} />{url ? <button className="field-clear" onClick={resetProject} aria-label="Limpar link"><X size={16} /></button> : <button className="paste-button" onClick={pasteLink}>Colar</button>}</div>
+                  <div className={`url-field ${error ? "has-error" : ""}`}><Link2 size={20} /><input
+  id="youtube-url"
+  aria-label="Link do vídeo do YouTube"
+  placeholder="Cole o link do YouTube aqui"
+  inputMode="url"
+  autoCapitalize="none"
+  autoCorrect="off"
+  spellCheck={false}
+  value={url}
+  onChange={(event) => updateUrl(event.target.value)}
+  onPaste={(event) => {
+    const pasted = event.clipboardData.getData("text").trim();
+    if (pasted) {
+      event.preventDefault();
+      updateUrl(pasted);
+    }
+  }}
+  onKeyDown={(event) => { if (event.key === "Enter") runAnalysis(); }}
+/>{url ? <button className="field-clear" onClick={resetProject} aria-label="Limpar link"><X size={16} /></button> : <button className="paste-button" onClick={pasteLink}>Colar</button>}</div>
                   <div className="or-divider"><span /><small>ou importe do seu dispositivo</small><span /></div>
                   <label className="upload-zone" htmlFor="video-upload"><span className="upload-icon"><UploadCloud size={21} /></span><span><strong>Arraste um vídeo ou procure no seu dispositivo</strong><small>MP4, MOV ou WebM · até 500 MB</small></span><span className="browse-button">Procurar</span><input ref={fileInput} id="video-upload" type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(event) => { const selected = event.target.files?.[0] || null; setFile(selected); setUploadId(null); if (selected) { setUrl(""); setAnalysis(null); setRendered([]); setPhase("idle"); setDemoMode(false); setError(""); notify(`${selected.name} selecionado.`); } }} /></label>
                   {file ? <div className="selected-file"><FileVideo size={18} /><div><strong>{file.name}</strong><small>{(file.size / 1024 / 1024).toFixed(1)} MB · pronto para enviar</small></div><button onClick={() => { setFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remover arquivo"><X size={16} /></button></div> : null}
                   <div className="mode-section"><div className="section-label"><span>Como você quer criar?</span><small>Escolha um formato</small></div><div className="mode-grid">{modes.map((mode) => <button key={mode.id} className={`mode-card ${settings.mode === mode.id ? "selected" : ""}`} onClick={() => updateSettings({ mode: mode.id })}><span className="mode-check">{settings.mode === mode.id ? <Check size={12} /> : null}</span><ModeArtwork mode={mode.id} /><strong>{mode.title}</strong><p>{mode.description}</p></button>)}</div></div>
                   <div className="create-actions"><button className="primary-button create-button" disabled={phase === "analyzing" || phase === "rendering"} onClick={() => runAnalysis()}>{phase === "analyzing" ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}{phase === "analyzing" ? "Analisando vídeo..." : "Analisar e criar clipes"}<ArrowRight size={18} /></button><button className="secondary-button demo-button" disabled={phase === "analyzing" || phase === "rendering"} onClick={() => runAnalysis(true)}><Play size={15} />Testar demonstração</button></div>
                   <p className="create-footnote"><CheckCircle2 size={14} />Você revisa a seleção antes de exportar. Nenhum vídeo é publicado automaticamente.</p>
-                  {error ? <div className="error-banner"><AlertCircle size={18} /><div><strong>Não foi possível continuar</strong><p>{error}</p></div><button onClick={() => runAnalysis(true)}>Usar demonstração</button><button className="error-close" onClick={() => { setError(""); setPhase(analysis ? "review" : "idle"); }} aria-label="Fechar erro"><X size={15} /></button></div> : null}
+                  {error ? <div className="error-banner"><AlertCircle size={18} /><div><strong>Não foi possível continuar</strong><p>{error}</p></div><button onClick={() => runAnalysis(true)}>Testar demonstração</button><button className="error-close" onClick={() => { setError(""); setPhase(analysis ? "review" : "idle"); }} aria-label="Fechar erro"><X size={15} /></button></div> : null}
                 </section>
 
                 <aside className="panel preferences-panel">
