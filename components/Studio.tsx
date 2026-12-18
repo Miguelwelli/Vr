@@ -44,7 +44,7 @@ import {
   type RenderedClip,
   type VideoAnalysis,
 } from "@/lib/types";
-import { formatTime, normalizeYouTubeUrl } from "@/lib/clips";
+import { clamp, formatTime, normalizeYouTubeUrl } from "@/lib/clips";
 import { LogoMark, ModeArtwork, VideoArtwork } from "./Artwork";
 import SettingsPanel, { type SettingsTab } from "./SettingsPanel";
 
@@ -86,13 +86,56 @@ function ClipCard({ clip, index, analysis, onOpen }: { clip: RenderedClip; index
   );
 }
 
-function PlanCard({ clip, index }: { clip: ClipPlan; index: number }) {
+function PlanCard({
+  clip,
+  index,
+  totalDuration,
+  onChange,
+  onRemove,
+}: {
+  clip: ClipPlan;
+  index: number;
+  totalDuration: number;
+  onChange: (patch: Partial<ClipPlan>) => void;
+  onRemove: () => void;
+}) {
+  const maxStart = Math.max(0, totalDuration - 0.5);
+  const maxDuration = Math.max(0.5, totalDuration - clip.start);
   return (
     <article className="plan-card">
       <div className="plan-card-top"><span className="plan-index">0{index + 1}</span><span className="plan-score"><Zap size={13} />{clip.score}%</span></div>
       <h3>{clip.title}</h3>
       <p>{clip.caption ? `“${clip.caption}”` : clip.reason}</p>
-      <div className="plan-time"><Clock3 size={14} /><span>{formatTime(clip.start)}</span><i /><span>{formatTime(clip.duration)}</span></div>
+      <div className="plan-edit-controls">
+        <label>
+          <span>Início (s)</span>
+          <input
+            aria-label={`Início do clipe ${index + 1}`}
+            type="number"
+            min={0}
+            max={maxStart}
+            step={0.5}
+            value={clip.start}
+            onChange={(event) => onChange({ start: event.target.valueAsNumber })}
+          />
+        </label>
+        <label>
+          <span>Duração (s)</span>
+          <input
+            aria-label={`Duração do clipe ${index + 1}`}
+            type="number"
+            min={0.5}
+            max={maxDuration}
+            step={0.5}
+            value={clip.duration}
+            onChange={(event) => onChange({ duration: event.target.valueAsNumber })}
+          />
+        </label>
+      </div>
+      <div className="plan-card-footer">
+        <span><Clock3 size={13} />{formatTime(clip.start)} — {formatTime(clip.end)}</span>
+        <button type="button" onClick={onRemove} aria-label={`Remover clipe ${index + 1}`}><X size={13} />Remover</button>
+      </div>
     </article>
   );
 }
@@ -244,6 +287,10 @@ export default function Studio() {
 
   async function renderClips() {
     if (!analysis) return;
+    if (!analysis.clips.length) {
+      setError("Adicione pelo menos um clipe antes de gerar.");
+      return;
+    }
     if (settingsChanged) {
       setError("As configurações mudaram. Analise o vídeo novamente para atualizar a seleção.");
       setPhase("error");
@@ -285,6 +332,50 @@ export default function Studio() {
     if (fileInput.current) fileInput.current.value = "";
   }
 
+  function updatePlanClip(index: number, patch: Partial<ClipPlan>) {
+    setAnalysis((current) => {
+      if (!current) return current;
+      const clips = current.clips.map((clip, clipIndex) => {
+        if (clipIndex !== index) return clip;
+        const requestedStart = patch.start === undefined ? clip.start : patch.start;
+        const start = clamp(Number.isFinite(requestedStart) ? requestedStart : clip.start, 0, Math.max(0, current.duration - 0.5));
+        const requestedDuration = patch.duration === undefined ? clip.duration : patch.duration;
+        const duration = clamp(
+          Number.isFinite(requestedDuration) ? requestedDuration : clip.duration,
+          0.5,
+          Math.max(0.5, current.duration - start),
+        );
+        return { ...clip, start, duration, end: Math.min(current.duration, start + duration) };
+      });
+      return { ...current, clips };
+    });
+  }
+
+  function removePlanClip(index: number) {
+    setAnalysis((current) => current ? { ...current, clips: current.clips.filter((_, clipIndex) => clipIndex !== index) } : current);
+  }
+
+  function addPlanClip() {
+    setAnalysis((current) => {
+      if (!current) return current;
+      const duration = Math.min(15, Math.max(0.5, current.duration));
+      const lastClip = current.clips[current.clips.length - 1];
+      const start = lastClip
+        ? clamp(lastClip.end + 1, 0, Math.max(0, current.duration - duration))
+        : 0;
+      const clip: ClipPlan = {
+        id: `custom-${Date.now()}`,
+        title: "Clipe personalizado",
+        start,
+        end: Math.min(current.duration, start + duration),
+        duration: Math.min(duration, current.duration - start),
+        score: 100,
+        reason: "Trecho definido manualmente",
+      };
+      return { ...current, clips: [...current.clips, clip] };
+    });
+  }
+
   function changeView(next: View) {
     setView(next); setSearchOpen(false); setSearchQuery("");
     if (next === "create") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -293,7 +384,11 @@ export default function Studio() {
   async function pasteLink() {
     try {
       const text = await navigator.clipboard.readText();
-      if (text) { setUrl(text.trim()); setError(""); notify("Link colado. Agora é só analisar."); }
+      if (text) {
+        resetProject();
+        setUrl(text.trim());
+        notify("Link colado. Agora é só analisar.");
+      }
     } catch { notify("Use Ctrl+V ou Cmd+V para colar o link."); }
   }
 
@@ -347,9 +442,9 @@ export default function Studio() {
               <div className="workspace-grid">
                 <section className="panel create-panel">
                   <div className="panel-top"><div className="panel-title"><span className="step-number">01</span><div><h2>Comece com um vídeo</h2><p>De onde vem a sua próxima grande ideia?</p></div></div><span className="soft-badge"><Youtube size={14} />YouTube</span></div>
-                  <div className={`url-field ${error ? "has-error" : ""}`}><Link2 size={20} /><input aria-label="Link do vídeo do YouTube" placeholder="Cole o link do YouTube aqui" value={url} onChange={(event) => { setUrl(event.target.value); setFile(null); setUploadId(null); setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") runAnalysis(); }} />{url ? <button className="field-clear" onClick={() => setUrl("")} aria-label="Limpar link"><X size={16} /></button> : <button className="paste-button" onClick={pasteLink}>Colar</button>}</div>
+                  <div className={`url-field ${error ? "has-error" : ""}`}><Link2 size={20} /><input aria-label="Link do vídeo do YouTube" placeholder="Cole o link do YouTube aqui" value={url} onChange={(event) => { setUrl(event.target.value); setFile(null); setUploadId(null); setAnalysis(null); setRendered([]); setPhase("idle"); setDemoMode(false); setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") runAnalysis(); }} />{url ? <button className="field-clear" onClick={resetProject} aria-label="Limpar link"><X size={16} /></button> : <button className="paste-button" onClick={pasteLink}>Colar</button>}</div>
                   <div className="or-divider"><span /><small>ou importe do seu dispositivo</small><span /></div>
-                  <label className="upload-zone" htmlFor="video-upload"><span className="upload-icon"><UploadCloud size={21} /></span><span><strong>Arraste um vídeo ou procure no seu dispositivo</strong><small>MP4, MOV ou WebM · até 500 MB</small></span><span className="browse-button">Procurar</span><input ref={fileInput} id="video-upload" type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(event) => { const selected = event.target.files?.[0] || null; setFile(selected); setUploadId(null); if (selected) { setUrl(""); setAnalysis(null); setRendered([]); setPhase("idle"); setError(""); notify(`${selected.name} selecionado.`); } }} /></label>
+                  <label className="upload-zone" htmlFor="video-upload"><span className="upload-icon"><UploadCloud size={21} /></span><span><strong>Arraste um vídeo ou procure no seu dispositivo</strong><small>MP4, MOV ou WebM · até 500 MB</small></span><span className="browse-button">Procurar</span><input ref={fileInput} id="video-upload" type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(event) => { const selected = event.target.files?.[0] || null; setFile(selected); setUploadId(null); if (selected) { setUrl(""); setAnalysis(null); setRendered([]); setPhase("idle"); setDemoMode(false); setError(""); notify(`${selected.name} selecionado.`); } }} /></label>
                   {file ? <div className="selected-file"><FileVideo size={18} /><div><strong>{file.name}</strong><small>{(file.size / 1024 / 1024).toFixed(1)} MB · pronto para enviar</small></div><button onClick={() => { setFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remover arquivo"><X size={16} /></button></div> : null}
                   <div className="mode-section"><div className="section-label"><span>Como você quer criar?</span><small>Escolha um formato</small></div><div className="mode-grid">{modes.map((mode) => <button key={mode.id} className={`mode-card ${settings.mode === mode.id ? "selected" : ""}`} onClick={() => updateSettings({ mode: mode.id })}><span className="mode-check">{settings.mode === mode.id ? <Check size={12} /> : null}</span><ModeArtwork mode={mode.id} /><strong>{mode.title}</strong><p>{mode.description}</p></button>)}</div></div>
                   <div className="create-actions"><button className="primary-button create-button" disabled={phase === "analyzing" || phase === "rendering"} onClick={() => runAnalysis()}>{phase === "analyzing" ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}{phase === "analyzing" ? "Analisando vídeo..." : "Analisar e criar clipes"}<ArrowRight size={18} /></button><button className="secondary-button demo-button" disabled={phase === "analyzing" || phase === "rendering"} onClick={() => runAnalysis(true)}><Play size={15} />Testar demonstração</button></div>
@@ -374,13 +469,14 @@ export default function Studio() {
               {phase === "analyzing" || phase === "rendering" ? <ProcessingState phase={phase} progress={progress} /> : null}
               {phase === "review" && analysis ? (
                 <section className="panel results-panel review-panel">
-                  <div className="results-heading"><div><span className="eyebrow">SELEÇÃO PRONTA</span><h2>Revise os momentos antes de criar</h2><p>Estes são os trechos sugeridos pelo Vr. Você pode ajustar as opções e refazer a análise.</p></div><span className={`method-badge ${analysis.selectionMethod}`}>{analysis.selectionMethod === "transcript" ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}{analysis.selectionMethod === "transcript" ? "Baseado na transcrição" : analysis.selectionMethod === "demo" ? "Modo demonstração" : "Sugestão por ritmo"}</span></div>
+                  <div className="results-heading"><div><span className="eyebrow">SELEÇÃO PRONTA</span><h2>Revise e ajuste os cortes</h2><p>Edite o início e a duração de cada clipe, remova sugeridos ou adicione novos trechos.</p></div><span className={`method-badge ${analysis.selectionMethod}`}>{analysis.selectionMethod === "transcript" ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}{analysis.selectionMethod === "transcript" ? "Baseado na transcrição" : analysis.selectionMethod === "demo" ? "Modo demonstração" : "Sugestão por ritmo"}</span></div>
                   <div className="source-summary"><VideoArtwork thumbnail={analysis.thumbnail} title={analysis.title} /><div><span>FONTE DO VÍDEO</span><h3>{analysis.title}</h3><p>{analysis.channel} · {formatTime(analysis.duration)}</p></div><button className="text-button" onClick={resetProject}><RefreshCw size={15} />Trocar vídeo</button></div>
                   {demoMode ? <div className="demo-notice"><Sparkles size={16} /><span>Você está testando um vídeo de demonstração gerado localmente. Nenhum conteúdo do YouTube foi usado.</span></div> : null}
                   {settingsChanged ? <div className="error-banner inline"><AlertCircle size={17} /><div><strong>Há alterações nas configurações</strong><p>Analise novamente para recalcular os trechos.</p></div><button onClick={() => runAnalysis(demoMode)}>Atualizar seleção</button></div> : null}
-                  <div className="section-label results-label"><span>Momentos sugeridos</span><small>{analysis.clips.length} sugestões · revise antes de exportar</small></div>
-                  <div className="plan-grid">{analysis.clips.map((clip, index) => <PlanCard key={clip.id} clip={clip} index={index} />)}</div>
-                  <div className="results-actions"><button className="secondary-button" onClick={() => openSettings()}><SlidersHorizontal size={16} />Ajustar configurações</button><button className="primary-button" disabled={settingsChanged} onClick={renderClips}><Sparkles size={17} />Gerar {analysis.clips.length} {analysis.clips.length === 1 ? "clipe" : "clipes"}<ArrowRight size={17} /></button></div>
+                  <div className="section-label results-label"><span>Momentos para cortar</span><small>{analysis.clips.length} {analysis.clips.length === 1 ? "clipe" : "clipes"} · edite antes de exportar</small></div>
+                  <div className="plan-grid">{analysis.clips.map((clip, index) => <PlanCard key={clip.id} clip={clip} index={index} totalDuration={analysis.duration} onChange={(patch) => updatePlanClip(index, patch)} onRemove={() => removePlanClip(index)} />)}</div>
+                  {analysis.clips.length === 0 ? <p className="empty-clips">Nenhum clipe selecionado. Adicione um trecho para continuar.</p> : null}
+                  <div className="results-actions"><button className="secondary-button" onClick={addPlanClip}><Plus size={16} />Adicionar clipe</button><button className="secondary-button" onClick={() => openSettings()}><SlidersHorizontal size={16} />Ajustar configurações</button><button className="primary-button" disabled={settingsChanged || analysis.clips.length === 0} onClick={renderClips}><Sparkles size={17} />Gerar {analysis.clips.length} {analysis.clips.length === 1 ? "clipe" : "clipes"}<ArrowRight size={17} /></button></div>
                 </section>
               ) : null}
               {phase === "done" && analysis ? (

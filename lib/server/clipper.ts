@@ -215,20 +215,37 @@ export async function renderAnalysis(
   const upload = input.uploadId ? getUpload(input.uploadId) : null;
   if (input.uploadId && !upload) throw new Error("O arquivo temporário expirou. Envie o vídeo novamente.");
   const analysis = input.analysis || upload?.analysis || (demo ? getDemoAnalysis(settings) : await getYouTubeAnalysis(input.url || "", settings));
+  const totalDuration = Number(analysis.duration);
+  if (!Number.isFinite(totalDuration) || totalDuration <= 0 || !Array.isArray(analysis.clips)) {
+    throw new Error("A análise do vídeo é inválida. Analise a fonte novamente.");
+  }
   const safeAnalysis: VideoAnalysis = {
     ...analysis,
-    clips: analysis.clips.map((clip) => ({
-      ...clip,
-      start: clamp(Number(clip.start) || 0, 0, Math.max(0, analysis.duration - 1)),
-      end: clamp(Number(clip.end) || analysis.duration, 1, analysis.duration),
-      duration: clamp(Number(clip.duration) || 30, 1, analysis.duration),
-    })),
+    duration: totalDuration,
+    clips: analysis.clips.map((clip, index) => {
+      const requestedStart = Number(clip.start);
+      const requestedEnd = Number(clip.end);
+      const requestedDuration = Number(clip.duration);
+      const start = clamp(
+        Number.isFinite(requestedStart) ? requestedStart : 0,
+        0,
+        Math.max(0, totalDuration - 0.1),
+      );
+      const fallbackDuration = Number.isFinite(requestedEnd) && requestedEnd > start
+        ? requestedEnd - start
+        : 30;
+      const duration = clamp(
+        Number.isFinite(requestedDuration) && requestedDuration > 0 ? requestedDuration : fallbackDuration,
+        0.1,
+        Math.max(0.1, totalDuration - start),
+      );
+      const end = Math.min(totalDuration, start + duration);
+      return { ...clip, id: clip.id || `clip-${index + 1}`, start, end, duration: end - start };
+    }).filter((clip) => clip.end > clip.start),
   };
-  safeAnalysis.clips = safeAnalysis.clips.map((clip) => ({
-    ...clip,
-    end: Math.min(analysis.duration, clip.start + clip.duration),
-    duration: Math.min(clip.duration, analysis.duration - clip.start),
-  }));
+  if (!safeAnalysis.clips.length) {
+    throw new Error("Selecione pelo menos um clipe com duração válida.");
+  }
 
   const root = join(tmpdir(), `vr-clip-${randomUUID()}`);
   const sourceDirectory = join(root, "source");
