@@ -1,0 +1,369 @@
+// GTAV Menu 1.05 - plugin GoldHEN para PS4 (firmware 13.52 / GoldHEN 2.4b)
+//
+// Fluxo:
+//   plugin_load (GoldHEN) -> thread de init
+//     -> espera o boot do jogo -> confirma titulo/versao -> localiza a
+//        NativeRegistrationTable por padroes e CHECA cada candidato
+//        (fail-safe: sem tabela valida, nenhum hook e instalado)
+//     -> resolve IS_PLAYER_ONLINE e instala detour x64 no handler
+//   A cada chamada do script a essa native (varias por frame):
+//     chama a original, e uma vez por frame roda Features + MenuUI
+//     desenhando com natives (contexto de script = renderiza na tela).
+//
+// module_start/module_stop ficam vazios de proposito: quem chama o
+// plugin e o loader do GoldHEN atraves de plugin_load/plugin_unload
+// (padrao oficial do GoldHEN_Plugins_Repository).
+
+#include <cstdint>
+#include <cstring>
+
+#include <Common.h>
+#include <GoldHEN.h>
+#include <orbis/libkernel.h>
+
+#include "config.hpp"
+#include "core/native_table.hpp"
+#include "core/scanner.hpp"
+#include "menu/features.hpp"
+#include "menu/menu_ui.hpp"
+#include "natives/invoker.hpp"
+#include "natives/natives.hpp"
+#include "ps4/platform.hpp"
+
+#define PLUGIN_EXPORT __attribute__((visibility("default")))
+
+extern "C" {
+
+PLUGIN_EXPORT const char* g_pluginName    = Config::kPluginName;
+PLUGIN_EXPORT const char* g_pluginDesc    = Config::kPluginDesc;
+PLUGIN_EXPORT const char* g_pluginAuth    = Config::kPluginAuthor;
+PLUGIN_EXPORT uint32_t    g_pluginVersion = Config::kPluginVerHex;
+
+} // extern "C"
+
+namespace {
+
+volatile bool g_running          = false;
+volatile bool g_unhook_requested = false;
+
+Detour          g_detour{};
+bool            g_detour_constructed = false;
+NativeHandlerFn g_original_tick      = nullptr;
+int             g_last_frame         = -1;
+
+bool LoadFlag(volatile bool& flag) { return __atomic_load_n(&flag, __ATOMIC_ACQUIRE); }
+void StoreFlag(volatile bool& flag, bool value) { __atomic_store_n(&flag, value, __ATOMIC_RELEASE); }
+
+// ---------------- gancho por-frame ----------------
+
+void GameTickHook(void* ctx) {
+    if (g_original_tick) g_original_tick(ctx);
+
+    if (LoadFlag(g_unhook_requested)) {
+        // Restaura os bytes originais. Nao destroi o trampolim aqui:
+        // este hook ainda esta na pilha de chamada.
+        if (g_detour_constructed) Detour_RestoreFunction(&g_detour);
+        g_original_tick = nullptr;
+        StoreFlag(g_unhook_requested, false);
+        Platform::Notify("%s descarregado com seguranca.", Config::kPluginName);
+        Platform::Log("unhook via menu concluido");
+        return;
+    }
+
+    if (!LoadFlag(g_running)) return;
+
+    // IS_PLAYER_ONLINE e chamado varias vezes por frame pelos scripts;
+    // o menu roda uma unica vez por frame.
+    const int frame = MISC::GET_FRAME_COUNT();
+    if (frame == g_last_frame) return;
+    g_last_frame = frame;
+
+    Features::Tick();
+    MenuUI::Tick();
+}
+
+// ---------------- descoberta da tabela ----------------
+
+bool IsTargetTitle(const char* title_id) {
+    if (!title_id || !*title_id) return false;
+    for (const char* target : Config::kTargetTitles) {
+        if (std::strncmp(title_id, target, 9) == 0) return true;
+    }
+    return false;
+}
+
+// "01.05" e "1.05" sao a mesma versao: compara ignorando um zero inicial.
+bool VersionMatches(const char* version) {
+    if (!version || !*version) return true; // desconhecida: validacao da tabela decide
+    const char* v = version;
+    const char* t = Config::kTargetGameVersion;
+    if (*v == '0') ++v;
+    if (*t == '0') ++t;
+    return std::strcmp(v, t) == 0;
+}
+
+bool ContainsInNonExecutableRange(const RangeSet& ranges, uintptr_t addr, size_t len) {
+    for (int i = 0; i < ranges.count; ++i) {
+        if (!ranges.ranges[i].executable && ranges.ranges[i].Contains(addr, len)) return true;
+    }
+    return false;
+}
+
+bool TableHasCriticalNatives(uintptr_t table, const RangeSet& ranges) {
+    static constexpr uint64_t kCritical[] = {
+        Config::kTickNativeHash,                    // IS_PLAYER_ONLINE
+        0xFC8202EFC642E6F2ULL,                      // GET_FRAME_COUNT
+        0xD80958FC74E988A6ULL,                      // PLAYER_PED_ID
+        0x4F8644AF03D0E0D6ULL,                      // PLAYER_ID
+        0x3A618A217E5154F0ULL,                      // DRAW_RECT
+        0x66E0276CC5F6B9DAULL,                      // SET_TEXT_FONT
+        0x07C837F9A01C34C9ULL,                      // SET_TEXT_SCALE
+        0xBE6B23FFA53FB442ULL,                      // SET_TEXT_COLOUR
+        0x25FBB336DF1804CBULL,                      // BEGIN_TEXT_COMMAND_DISPLAY_TEXT
+        0x6C188BE134E074AAULL,                      // ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME
+        0xCD015E5BB0D96A57ULL,                      // END_TEXT_COMMAND_DISPLAY_TEXT
+        0x580417101DDB492FULL,                      // IS_CONTROL_JUST_PRESSED
+        0xFE99B66D079CF6BCULL,                      // DISABLE_CONTROL_ACTION
+    };
+    for (uint64_t hash : kCritical) {
+        if (!FindNativeHandler(table, ranges, hash)) return false;
+    }
+    return true;
+}
+
+int CountResolvedNatives(uintptr_t table, const RangeSet& ranges) {
+    static constexpr uint64_t kExtended[] = {
+        0x239528EACDC3E7DEULL, 0x39FF19C64EF7DA5BULL, 0xB302540597885499ULL, 0xAA5F02DB48D704B9ULL,
+        0x6DB47AA77FD94E09ULL, 0xA91C6F0FF7D16A13ULL, 0xA6F312FCCE9C1DFEULL, 0x57FFF03E423A4C0BULL,
+        0xFF1BED81BFDC0FE0ULL, 0xB128377056A54E2AULL, 0xCEA04D83135264CCULL, 0x8FE22675A5A45817ULL,
+        0xB282DC6EBD803C75ULL, 0x183DADC6AA953186ULL, 0x3EDCB0505123623BULL, 0xA66C71C98D5F2CFBULL,
+        0x11879CDD803D30F4ULL, 0xCE07B9F7817AADA3ULL, 0x997ABD671D25CA0BULL, 0x9A9112A0FE9A4713ULL,
+        0x3FEF770D40960D5AULL, 0x06843DA7060A026BULL, 0xE83D4F9BA2A38914ULL, 0xAF35D0D2583051B0ULL,
+        0x115722B1B9C14C1CULL, 0x963D27A58DF860ACULL, 0x98A4EB5D89A0C952ULL, 0x35B9E0803292B641ULL,
+        0x19AAC8F07BFEC53EULL, 0x67C540AA08E4A6F5ULL, 0xED712CA327900C8AULL, 0x47C3B5848C3E45D8ULL,
+        0x1D408577D440E81EULL, 0x740E14FAD5842351ULL, 0x767FBC2AC802EF3DULL, 0xB3271D7AB655B441ULL,
+        0x34616828CD07F1A1ULL, 0x6C4D0409BA1A2BC2ULL, 0x1BEDE233E6CD2A1FULL, 0xA6DB27D19ECBB7DAULL,
+        0xFA7C7F0AADF25D09ULL, 0xC906A7DAB05C8D2BULL, 0x2975C866E6713290ULL, 0x7239B21A38F536BAULL,
+    };
+    int found = 0;
+    for (uint64_t hash : kExtended) {
+        if (FindNativeHandler(table, ranges, hash)) ++found;
+    }
+    return found;
+}
+
+bool CandidateIsUsable(uintptr_t table, const RangeSet& ranges, const char* origin) {
+    if (table == 0) return false;
+    if (!ContainsInNonExecutableRange(ranges, table, sizeof(uintptr_t) * 256)) {
+        Platform::Log("candidato (%s) 0x%llX fora do segmento de dados - ignorado",
+                      origin, static_cast<unsigned long long>(table));
+        return false;
+    }
+    const TableStats stats = InspectNativeTable(table, ranges);
+    Platform::Log("candidato (%s) tabela=0x%llX buckets=%d nos=%d invalidos=%d natives=%d aceitavel=%d",
+                  origin, static_cast<unsigned long long>(table),
+                  stats.buckets_non_null, stats.valid_nodes, stats.invalid_nodes,
+                  stats.valid_entries, stats.Acceptable() ? 1 : 0);
+    if (!stats.Acceptable()) return false;
+    return TableHasCriticalNatives(table, ranges);
+}
+
+uintptr_t FindNativeTable(const RangeSet& ranges) {
+    const MemoryRange* text = ranges.FirstExecutable();
+    if (!text) return 0;
+
+    // 1) Padroes conhecidos.
+    for (const auto& pat : Config::kTablePatterns) {
+        const uintptr_t hit = ScanPattern(text->base, text->size, pat.pattern);
+        if (hit == 0) {
+            Platform::Log("padrao %s nao encontrado no .text", pat.label);
+            continue;
+        }
+        const uintptr_t cand = ResolveRipRelative(hit, pat.disp_offset, pat.insn_len);
+        Platform::Log("padrao %s casou em 0x%llX -> candidato 0x%llX",
+                      pat.label, static_cast<unsigned long long>(hit),
+                      static_cast<unsigned long long>(cand));
+        if (CandidateIsUsable(cand, ranges, pat.label)) return cand;
+    }
+
+    // 2) Varredura completa: LEA r64,[rip+disp] (48/4C 8D /r) e
+    //    MOV r64,[rip+disp] (48/4C 8B /r) com ModRM mod=00 rm=101.
+    //    Cada alvo que passe na sonda rapida + inspecao completa vence.
+    Platform::Log("padroes falharam; varrendo LEA/MOV RIP-relativos no .text (0x%llX bytes)...",
+                  static_cast<unsigned long long>(text->size));
+    const uint8_t* code = reinterpret_cast<const uint8_t*>(text->base);
+    const size_t scan_size = text->size >= 7 ? text->size - 7 : 0;
+
+    for (size_t i = 0; i < scan_size; ++i) {
+        const uint8_t b0 = code[i];
+        if (b0 != 0x48 && b0 != 0x4C) continue;
+        const uint8_t b1 = code[i + 1];
+        if (b1 != 0x8D && b1 != 0x8B) continue;
+        const uint8_t modrm = code[i + 2];
+        if ((modrm & 0xC7) != 0x05) continue; // mod=00, rm=101 (RIP+dip32)
+
+        const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
+        if (cand == 0 || (cand % 8) != 0) continue;
+        if (!ContainsInNonExecutableRange(ranges, cand, sizeof(uintptr_t) * 256)) continue;
+        if (!ProbeNativeTable(cand, ranges)) continue;
+
+        Platform::Log("varredura: candidato promissor 0x%llX em .text+0x%llX",
+                      static_cast<unsigned long long>(cand),
+                      static_cast<unsigned long long>(i));
+        if (CandidateIsUsable(cand, ranges, "varredura-lea")) return cand;
+    }
+
+    Platform::Log("nenhuma tabela de natives valida encontrada");
+    return 0;
+}
+
+// ---------------- thread de inicializacao ----------------
+
+void* InitWorker(void*) {
+    Platform::SleepMs(Config::kInitDelayMs);
+    if (!LoadFlag(g_running)) return nullptr;
+
+    const Platform::ProcessInfo proc = Platform::GetProcessInfo();
+    const RangeSet ranges = Platform::GetMainModuleRanges();
+
+    Platform::Log("init: titulo=%s versao=%s base=0x%llX ok=%d ranges=%d",
+                  proc.title_id, proc.version,
+                  static_cast<unsigned long long>(proc.base_address),
+                  proc.ok ? 1 : 0, ranges.count);
+    for (int i = 0; i < ranges.count; ++i) {
+        Platform::Log("init: segmento %d base=0x%llX tamanho=0x%llX exec=%d", i,
+                      static_cast<unsigned long long>(ranges.ranges[i].base),
+                      static_cast<unsigned long long>(ranges.ranges[i].size),
+                      ranges.ranges[i].executable ? 1 : 0);
+    }
+
+    if (proc.ok && proc.title_id[0] != '\0' && !IsTargetTitle(proc.title_id)) {
+        Platform::Log("titulo %s nao suportado - encerrando sem hook", proc.title_id);
+        return nullptr;
+    }
+    if (proc.ok && !VersionMatches(proc.version)) {
+        Platform::Log("versao %s diferente da alvo %s - encerrando sem hook",
+                      proc.version, Config::kTargetGameVersion);
+        Platform::Notify("%s: GTA V %s detectado (alvo: %s).\nInstale o patch 01.05.",
+                         Config::kPluginName, proc.version, Config::kTargetGameVersion);
+        return nullptr;
+    }
+
+    uintptr_t table = 0;
+    for (int attempt = 0; attempt < Config::kMaxInitAttempts && LoadFlag(g_running); ++attempt) {
+        table = FindNativeTable(ranges);
+        if (table != 0) break;
+        Platform::Log("tentativa %d/%d: tabela ainda nao valida, aguardando...",
+                      attempt + 1, Config::kMaxInitAttempts);
+        Platform::SleepMs(Config::kRetryDelayMs);
+    }
+    if (table == 0) {
+        Platform::Notify("%s: nao localizei a tabela de natives.\nVeja gtav_menu105.log no GoldHEN.",
+                         Config::kPluginName);
+        return nullptr;
+    }
+
+    if (!Natives::Invoker::Initialize(table, ranges)) {
+        Platform::Log("falha ao inicializar o invoker");
+        return nullptr;
+    }
+
+    NativeHandlerFn tick_handler = nullptr;
+    for (int attempt = 0; attempt < 40 && LoadFlag(g_running); ++attempt) {
+        tick_handler = Natives::Invoker::GetHandler(Config::kTickNativeHash);
+        if (tick_handler) break;
+        Platform::SleepMs(500);
+    }
+    if (!tick_handler) {
+        Platform::Log("handler de IS_PLAYER_ONLINE nao resolvido");
+        Platform::Notify("%s: native de tick nao encontrada (versao?).", Config::kPluginName);
+        return nullptr;
+    }
+
+    Detour_Construct(&g_detour, DetourMode_x64);
+    g_detour_constructed = true;
+    g_original_tick = reinterpret_cast<NativeHandlerFn>(
+        Detour_DetourFunction(&g_detour, reinterpret_cast<uint64_t>(tick_handler),
+                              reinterpret_cast<void*>(&GameTickHook)));
+    if (!g_original_tick) {
+        Platform::Log("detour do tick falhou");
+        Platform::Notify("%s: falha ao instalar o gancho do menu.", Config::kPluginName);
+        g_detour_constructed = false;
+        return nullptr;
+    }
+
+    Features::PluginInfo info{};
+    std::strncpy(info.title_id, proc.title_id, sizeof(info.title_id) - 1);
+    std::strncpy(info.game_version, proc.version, sizeof(info.game_version) - 1);
+    info.native_table = table;
+    info.natives_found = CountResolvedNatives(table, ranges);
+    Features::SetPluginInfo(info);
+
+    Platform::Log("menu ativo: tabela=0x%llX tick=0x%llX natives=%d",
+                  static_cast<unsigned long long>(table),
+                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(tick_handler)),
+                  info.natives_found);
+    Platform::Notify("%s v%s carregado (%s %s)!\nSegure L1 + Direita p/ abrir.",
+                     Config::kPluginName, Config::kPluginVersionStr,
+                     proc.title_id[0] ? proc.title_id : "GTA V",
+                     proc.version[0] ? proc.version : Config::kTargetGameVersion);
+    return nullptr;
+}
+
+void ShutdownHook() {
+    StoreFlag(g_running, false);
+    if (g_detour_constructed) {
+        Detour_Destroy(&g_detour);
+        g_detour_constructed = false;
+    }
+    g_original_tick = nullptr;
+}
+
+} // namespace
+
+namespace MenuUI {
+void RequestPluginUnhook() {
+    __atomic_store_n(&g_unhook_requested, true, __ATOMIC_RELEASE);
+}
+} // namespace MenuUI
+
+extern "C" {
+
+PLUGIN_EXPORT int32_t plugin_load(int32_t argc, const char* argv[]) {
+    (void)argc;
+    (void)argv;
+
+    StoreFlag(g_running, true);
+    StoreFlag(g_unhook_requested, false);
+    g_last_frame = -1;
+
+    Platform::Log("%s v%s plugin_load", Config::kPluginName, Config::kPluginVersionStr);
+    if (!Platform::CreateInitThread(&InitWorker, "gtav_menu105")) {
+        Platform::Log("falha ao criar a thread de init");
+        return -1;
+    }
+    return 0;
+}
+
+PLUGIN_EXPORT int32_t plugin_unload(int32_t argc, const char* argv[]) {
+    (void)argc;
+    (void)argv;
+    Platform::Log("%s plugin_unload", Config::kPluginName);
+    ShutdownHook();
+    return 0;
+}
+
+// Vazios de proposito (padrao oficial): o loader chama plugin_load.
+__attribute__((visibility("hidden"))) int module_start(size_t argc, const void* args) {
+    (void)argc;
+    (void)args;
+    return 0;
+}
+
+__attribute__((visibility("hidden"))) int module_stop(size_t argc, const void* args) {
+    (void)argc;
+    (void)args;
+    return 0;
+}
+
+} // extern "C"

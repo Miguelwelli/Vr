@@ -1,0 +1,6 @@
+build/
+external/
+*.prx
+*.elf
+*.oelf
+host_tests

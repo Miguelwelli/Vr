@@ -1,0 +1,310 @@
+#include "menu/menu_ui.hpp"
+
+#include <cstdio>
+
+#include "menu/features.hpp"
+#include "natives/natives.hpp"
+
+namespace MenuUI {
+
+namespace {
+
+// IDs de controle "frontend" (grupo de menus) do DualShock 4 no RAGE.
+constexpr int kCtrlDown   = 187;
+constexpr int kCtrlUp     = 188;
+constexpr int kCtrlLeft   = 189;
+constexpr int kCtrlRight  = 190;
+constexpr int kCtrlAccept = 201; // X (Cross)
+constexpr int kCtrlCancel = 202; // O (Circle)
+constexpr int kCtrlSquare = 203; // Quadrado
+constexpr int kCtrlL1     = 205;
+constexpr int kCtrlR1     = 206;
+
+constexpr float kMenuX      = 0.82f;
+constexpr float kMenuWidth  = 0.24f;
+constexpr float kHeaderY    = 0.14f;
+constexpr float kHeaderH    = 0.075f;
+constexpr float kSubBarH    = 0.032f;
+constexpr float kRowH       = 0.034f;
+
+struct Theme {
+    const char* name;
+    Color       accent;
+    Color       header_text;
+    Color       background;
+    Color       highlight;
+    Color       text;
+};
+
+constexpr Theme kThemes[] = {
+    { "GoldHEN Dourado", {218, 165,  32, 235}, { 15,  15,  15, 255}, { 14,  14,  18, 205}, {218, 165,  32, 220}, {245, 245, 245, 255} },
+    { "Neon Ciano",      {  0, 195, 235, 235}, { 10,  15,  20, 255}, { 10,  14,  22, 205}, {  0, 195, 235, 210}, {240, 250, 255, 255} },
+    { "Vermelho",        {205,  35,  45, 235}, {255, 255, 255, 255}, { 16,  12,  14, 205}, {205,  35,  45, 215}, {245, 245, 245, 255} },
+    { "Esmeralda",       { 35, 190, 105, 235}, { 12,  15,  12, 255}, { 12,  18,  14, 205}, { 35, 190, 105, 215}, {245, 255, 245, 255} },
+};
+
+State       g_state;
+const char* g_title    = nullptr;
+const char* g_subtitle = nullptr;
+const char* g_desc     = nullptr;
+
+bool g_pressed_select = false;
+bool g_pressed_left   = false;
+bool g_pressed_right  = false;
+
+const Theme& ActiveTheme() {
+    int idx = g_state.theme_index;
+    const int count = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
+    if (idx < 0 || idx >= count) idx = 0;
+    return kThemes[idx];
+}
+
+void DrawRect(float x, float y, float w, float h, Color c) {
+    GRAPHICS::DRAW_RECT(x, y, w, h, c.r, c.g, c.b, c.a);
+}
+
+void PlaySound(const char* name) {
+    if (!Features::GetSettings().menu_sound) return;
+    AUDIO::PLAY_SOUND_FRONTEND(-1, name, "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+}
+
+// Aceita a variante normal e a "disabled": com as acoes desabilitadas
+// pelo menu (menu aberto), apenas a variante disabled enxerga o input;
+// com o menu fechado acontece o contrario. Aceitar as duas torna a
+// abertura/navegacao robusta nos dois estados.
+bool JustPressed(int ctrl) {
+    return PAD::IS_CONTROL_JUST_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_JUST_PRESSED(0, ctrl);
+}
+bool Pressed(int ctrl) {
+    return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl);
+}
+
+bool OpenComboPressed() {
+    switch (g_state.keybind_index) {
+        case 1:  return JustPressed(kCtrlRight) && Pressed(kCtrlSquare);   // Direita + Quadrado
+        case 2:  return Pressed(kCtrlR1) && JustPressed(kCtrlSquare);      // R1 + Quadrado
+        default: return Pressed(kCtrlL1) && JustPressed(kCtrlRight);       // L1 + Direita
+    }
+}
+
+void DisableGameControls() {
+    const int exclusive[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
+                              kCtrlAccept, kCtrlCancel, kCtrlSquare };
+    for (int ctrl : exclusive) {
+        PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
+        PAD::SET_INPUT_EXCLUSIVE(0, ctrl);
+    }
+    // Acoes de gameplay: o personagem nao anda/luta atras do menu.
+    const int blocked[] = { 19, 21, 22, 27, 37, 48, 85, 172, 173, 174, 175, 176 };
+    for (int ctrl : blocked) {
+        PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
+    }
+}
+
+void HandleInput() {
+    ++g_state.frame_counter;
+    g_pressed_select = false;
+    g_pressed_left   = false;
+    g_pressed_right  = false;
+
+    if (OpenComboPressed()) {
+        if (g_state.IsOpen()) {
+            g_state.Close();
+            PlaySound("BACK");
+        } else {
+            g_state.OpenRoot();
+            PlaySound("YES");
+        }
+        g_state.last_nav_frame = g_state.frame_counter;
+        return;
+    }
+
+    if (!g_state.IsOpen()) return;
+
+    DisableGameControls();
+
+    const bool can_repeat = (g_state.frame_counter - g_state.last_nav_frame) > 8;
+
+    if (JustPressed(kCtrlUp) || (can_repeat && Pressed(kCtrlUp))) {
+        g_state.MoveUp(g_state.option_count); // contagem do frame anterior
+        g_state.last_nav_frame = g_state.frame_counter;
+        PlaySound("NAV_UP_DOWN");
+    } else if (JustPressed(kCtrlDown) || (can_repeat && Pressed(kCtrlDown))) {
+        g_state.MoveDown(g_state.option_count);
+        g_state.last_nav_frame = g_state.frame_counter;
+        PlaySound("NAV_UP_DOWN");
+    }
+
+    g_pressed_left   = JustPressed(kCtrlLeft);
+    g_pressed_right  = JustPressed(kCtrlRight);
+    g_pressed_select = JustPressed(kCtrlAccept);
+
+    if (g_pressed_left || g_pressed_right) {
+        g_state.last_nav_frame = g_state.frame_counter;
+        PlaySound("NAV_UP_DOWN");
+    }
+    if (g_pressed_select) PlaySound("SELECT");
+
+    if (JustPressed(kCtrlCancel)) {
+        PlaySound("BACK");
+        g_state.GoBack();
+    }
+}
+
+bool IsRowVisible(int row_idx, int& slot_out) {
+    const int total   = g_state.option_count;
+    const int max_vis = g_state.max_visible;
+    int start = 0;
+    if (total > max_vis && g_state.option_index >= max_vis) {
+        start = g_state.option_index - max_vis + 1;
+    }
+    if (row_idx < start || row_idx >= start + max_vis) return false;
+    slot_out = row_idx - start;
+    return true;
+}
+
+float RowCenterY(int slot) {
+    const float first_row_top = kHeaderY + (kHeaderH * 0.5f) + kSubBarH;
+    return first_row_top + (static_cast<float>(slot) + 0.5f) * kRowH;
+}
+
+// Desenha uma linha; retorna true se ela e a selecionada.
+bool DrawRow(const char* label, const char* right_text, Color right_color, const char* desc) {
+    const int row_idx  = g_state.option_count++;
+    const bool selected = (row_idx == g_state.option_index);
+    if (selected && desc) g_desc = desc;
+
+    int slot = 0;
+    if (IsRowVisible(row_idx, slot)) {
+        const Theme& t = ActiveTheme();
+        const float y  = RowCenterY(slot);
+        DrawRect(kMenuX, y, kMenuWidth, kRowH, selected ? t.highlight : t.background);
+
+        const Color label_col = selected ? Color{15, 15, 15, 255} : t.text;
+        DrawText(label, kMenuX - (kMenuWidth * 0.47f), y - 0.013f, 0.34f, label_col, 0, false, false);
+
+        if (right_text && *right_text) {
+            const Color badge_col = selected ? Color{15, 15, 15, 255} : right_color;
+            DrawText(right_text, kMenuX + (kMenuWidth * 0.47f), y - 0.013f, 0.33f, badge_col, 0, false, true);
+        }
+    }
+    return selected;
+}
+
+} // namespace
+
+State& GetState() { return g_state; }
+
+void OpenSubmenu(SubmenuId id) { g_state.OpenSubmenu(id); }
+void GoBack() { g_state.GoBack(); }
+
+void DrawText(const char* text, float x, float y, float scale, Color color, int font, bool center, bool right_align) {
+    if (!text || !*text) return;
+    HUD::SET_TEXT_FONT(font);
+    HUD::SET_TEXT_SCALE(scale, scale);
+    HUD::SET_TEXT_COLOUR(color.r, color.g, color.b, color.a);
+    HUD::SET_TEXT_CENTRE(center);
+    HUD::SET_TEXT_RIGHT_JUSTIFY(right_align);
+    HUD::SET_TEXT_WRAP(0.0f, right_align ? x : 1.0f);
+    HUD::SET_TEXT_DROP_SHADOW();
+    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING");
+    HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
+    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(x, y);
+}
+
+void Toast(const char* msg) {
+    if (!msg || !*msg) return;
+    HUD::BEGIN_TEXT_COMMAND_THEFEED_POST("STRING");
+    HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(msg);
+    HUD::END_TEXT_COMMAND_THEFEED_POST_TICKER(false, false);
+}
+
+void BeginFrame(const char* title, const char* subtitle) {
+    g_title    = title;
+    g_subtitle = subtitle;
+    g_desc     = nullptr;
+    g_state.option_count = 0;
+}
+
+void EndFrame(const char* active_desc) {
+    g_state.ClampToCount(g_state.option_count);
+
+    const Theme& t = ActiveTheme();
+
+    DrawRect(kMenuX, kHeaderY, kMenuWidth, kHeaderH, t.accent);
+    DrawText(g_title ? g_title : "GTAV MENU 1.05",
+             kMenuX, kHeaderY - 0.022f, 0.70f, t.header_text, 1, true, false);
+
+    const float sub_y = kHeaderY + (kHeaderH * 0.5f) + (kSubBarH * 0.5f);
+    DrawRect(kMenuX, sub_y, kMenuWidth, kSubBarH, Color{10, 10, 12, 235});
+    DrawText(g_subtitle ? g_subtitle : "",
+             kMenuX - (kMenuWidth * 0.47f), sub_y - 0.012f, 0.30f, t.accent, 0, false, false);
+
+    char counter[32]{};
+    std::snprintf(counter, sizeof(counter), "%d / %d",
+                  g_state.option_count > 0 ? g_state.option_index + 1 : 0,
+                  g_state.option_count);
+    DrawText(counter, kMenuX + (kMenuWidth * 0.47f), sub_y - 0.012f, 0.30f, t.text, 0, false, true);
+
+    const int visible_rows = (g_state.option_count < g_state.max_visible)
+                                 ? g_state.option_count : g_state.max_visible;
+    const float footer_y = kHeaderY + (kHeaderH * 0.5f) + kSubBarH +
+                           (static_cast<float>(visible_rows) * kRowH) + (kSubBarH * 0.5f);
+    const char* desc_text = active_desc ? active_desc
+                            : (g_desc ? g_desc : "Cima/Baixo: navegar | X: confirmar | O: voltar");
+    DrawRect(kMenuX, footer_y, kMenuWidth, kSubBarH, Color{10, 10, 12, 235});
+    DrawText(desc_text, kMenuX - (kMenuWidth * 0.47f), footer_y - 0.012f, 0.27f, Color{205, 205, 205, 255}, 0, false, false);
+}
+
+bool Option(const char* label, const char* desc) {
+    const bool selected = DrawRow(label, nullptr, Color{255, 255, 255, 255}, desc);
+    return selected && g_pressed_select;
+}
+
+bool Toggle(const char* label, bool& value, const char* desc) {
+    const Color col = value ? Color{70, 225, 120, 255} : Color{230, 80, 80, 255};
+    const bool selected = DrawRow(label, value ? "[ON]" : "[OFF]", col, desc);
+    if (selected && (g_pressed_select || g_pressed_left || g_pressed_right)) {
+        value = !value;
+        return true; // mudou: quem chama restaura o jogo se desligou
+    }
+    return false;
+}
+
+bool ListOption(const char* label, const char* const* items, int count, int& index, const char* desc) {
+    if (count <= 0 || !items) return false;
+    if (index < 0 || index >= count) index = 0;
+
+    char buf[96]{};
+    std::snprintf(buf, sizeof(buf), "< %s >", items[index]);
+    const bool selected = DrawRow(label, buf, ActiveTheme().accent, desc);
+    if (!selected) return false;
+
+    if (g_pressed_left) {
+        index = (index - 1 + count) % count;
+        return true;
+    }
+    if (g_pressed_right || g_pressed_select) {
+        index = (index + 1) % count;
+        return true;
+    }
+    return false;
+}
+
+bool SubmenuLink(const char* label, SubmenuId target, const char* desc) {
+    const bool selected = DrawRow(label, ">>", ActiveTheme().accent, desc);
+    if (selected && g_pressed_select) {
+        g_state.OpenSubmenu(target);
+        return true;
+    }
+    return false;
+}
+
+void Tick() {
+    HandleInput();
+    if (g_state.IsOpen()) {
+        Features::RenderMenu();
+    }
+}
+
+} // namespace MenuUI
