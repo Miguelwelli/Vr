@@ -6,6 +6,17 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publicar GitHub Release com o .prx"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Tag da release (dispatch)"
+        required: false
+        default: "v1.0.0"
+        type: string
 
 permissions:
   contents: write
@@ -64,12 +75,13 @@ jobs:
           git commit -m "ci: atualiza dist/vr_menu.prx [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
-      - name: Publish release (tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release (tags v* ou dispatch)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
           cat > /tmp/release_notes.md <<'EOF'
           Plugin GoldHEN (.prx) para **GTA V PS4 versao 1.00** (CUSA00411 EU / CUSA00419 US), com menu in-game de mods para o Modo Historia.
 
