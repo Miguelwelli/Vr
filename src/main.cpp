@@ -30,7 +30,7 @@
 #define PLUGIN_NAME "vr_menu"
 #define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010100 // 1.1.0
+#define PLUGIN_VERSION_HEX 0x00010200 // 1.2.0
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -65,12 +65,18 @@ uint64_t g_initThread = 0;
 char g_titleId[16] = {0};
 char g_gameVersion[8] = {0};
 
+volatile int g_tickBusy = 0;
+
 void GameTickHook(Invoker::NativeCallContext* ctx) {
     // Always run the original native first so the game scripts that
     // called IS_PLAYER_ONLINE get their normal result.
     if (g_origTickHandler) g_origTickHandler(ctx);
 
     if (!g_running || !g_hookInstalled) return;
+
+    // The menu tick touches shared menu state; never run it re-entrantly
+    // (a native we call could itself trigger script activity).
+    if (__atomic_exchange_n(&g_tickBusy, 1, __ATOMIC_ACQUIRE)) return;
 
     if (g_requestUnload) {
         g_requestUnload = false;
@@ -81,6 +87,7 @@ void GameTickHook(Invoker::NativeCallContext* ctx) {
         }
         g_hookInstalled = false;
         g_origTickHandler = nullptr;
+        __atomic_store_n(&g_tickBusy, 0, __ATOMIC_RELEASE);
         NotifyText("VR Menu: plugin desativado (hook removido).");
         return;
     }
@@ -89,10 +96,14 @@ void GameTickHook(Invoker::NativeCallContext* ctx) {
     // only on frame boundaries.
     static int s_lastFrame = -1;
     int frame = Natives::GET_FRAME_COUNT();
-    if (frame == s_lastFrame) return;
+    if (frame == s_lastFrame) {
+        __atomic_store_n(&g_tickBusy, 0, __ATOMIC_RELEASE);
+        return;
+    }
     s_lastFrame = frame;
 
     MenuUi::Tick();
+    __atomic_store_n(&g_tickBusy, 0, __ATOMIC_RELEASE);
 }
 
 bool InstallHook(Invoker::Handler tickHandler) {
@@ -101,7 +112,8 @@ bool InstallHook(Invoker::Handler tickHandler) {
     void* stub = Detour_DetourFunction(&g_tickDetour,
                                        reinterpret_cast<uint64_t>(tickHandler),
                                        reinterpret_cast<void*>(&GameTickHook));
-    if (stub) {
+    const uint8_t* head = reinterpret_cast<const uint8_t*>(tickHandler);
+    if (stub && head[0] == 0xFF && head[1] == 0x25) { // jmp qword [rip+..] escrito?
         g_origTickHandler = reinterpret_cast<Invoker::Handler>(stub);
         g_hookInstalled = true;
         g_hookIsSwap = false;
@@ -126,6 +138,10 @@ bool InstallHook(Invoker::Handler tickHandler) {
     uint64_t page = reinterpret_cast<uint64_t>(&node->handlers[idx]) & ~0xFFFULL;
     sceKernelMprotect(reinterpret_cast<void*>(page), 0x1000, VM_PROT_ALL);
     node->handlers[idx] = &GameTickHook;
+    if (node->handlers[idx] != &GameTickHook) {
+        std::printf("[%s] tick hook: table swap nao pegou\n", PLUGIN_NAME);
+        return false;
+    }
     g_hookInstalled = true;
     g_hookIsSwap = true;
     std::printf("[%s] tick hook installed via table swap\n", PLUGIN_NAME);
@@ -133,36 +149,50 @@ bool InstallHook(Invoker::Handler tickHandler) {
 }
 
 void* InitWorker(void*) {
-    // The game registers its natives during boot; give it a moment,
-    // then retry until the handlers we need show up in the table.
+    // The game registers its natives during boot, and the table scan is
+    // most reliable once registration finished. Wait a bit, then keep
+    // retrying for up to ~1 minute instead of giving up on the first try.
     sceKernelUsleep(3 * 1000 * 1000);
 
-    // Resolve a tabela de natives (RVA fixo da 1.00 ou scan, p/ 1.05 etc.)
-    Invoker::ResolveTable();
-    std::printf("[%s] native table at %p (eboot base %p)\n", PLUGIN_NAME,
-                reinterpret_cast<void*>(Invoker::g_tableAddr),
-                reinterpret_cast<void*>(Invoker::g_ebootBase));
-
     Invoker::Handler tickHandler = nullptr;
-    for (int attempt = 0; attempt < 120 && g_running; ++attempt) {
-        tickHandler = Invoker::GetHandler(Natives::H_IS_PLAYER_ONLINE);
-        Invoker::Handler hashKey = Invoker::GetHandler(Natives::H_GET_HASH_KEY);
-        Invoker::Handler frameCount = Invoker::GetHandler(Natives::H_GET_FRAME_COUNT);
-        if (tickHandler && hashKey && frameCount) break;
-        tickHandler = nullptr;
-        sceKernelUsleep(500 * 1000);
+    int tableOk = 0;
+    for (int attempt = 0; attempt < 30 && g_running; ++attempt) {
+        tableOk = Invoker::ProbeTable();
+        if (tableOk) {
+            tickHandler = Invoker::GetHandler(Natives::H_IS_PLAYER_ONLINE);
+            Invoker::Handler hashKey = Invoker::GetHandler(Natives::H_GET_HASH_KEY);
+            Invoker::Handler frameCount = Invoker::GetHandler(Natives::H_GET_FRAME_COUNT);
+            if (tickHandler && hashKey && frameCount) break;
+            tickHandler = nullptr;
+            tableOk = 0;
+        }
+        sceKernelUsleep(2 * 1000 * 1000);
     }
 
-    if (!tickHandler) {
-        std::printf("[%s] native table not ready (base=%p) -- giving up. "
-                    "Is this really GTA V 1.00?\n",
-                    PLUGIN_NAME, reinterpret_cast<void*>(Invoker::g_ebootBase));
+    if (!tableOk || !tickHandler) {
+        std::printf("[%s] native table probes failed (base=%p title=%s v%s)\n",
+                    PLUGIN_NAME, reinterpret_cast<void*>(Invoker::g_ebootBase),
+                    g_titleId, g_gameVersion);
         if (g_running) {
-            NotifyFmt("%s: tabela de natives nao encontrada.\n"
-                      "Titulo %s versao %s.", PLUGIN_NAME, g_titleId, g_gameVersion);
+            // Distingue "tabela existe mas hashes mudaram" de "nao achei nada".
+            uint64_t structural = Invoker::ScanStructural();
+            if (structural) {
+                std::printf("[%s] structural table candidate at %p\n", PLUGIN_NAME,
+                            reinterpret_cast<void*>(structural));
+                NotifyFmt("%s: tabela achada, mas hashes diferentes\n"
+                          "(%s v%s). Build nao suportada ainda.",
+                          PLUGIN_NAME, g_titleId, g_gameVersion);
+            } else {
+                NotifyFmt("%s: tabela de natives nao encontrada.\n"
+                          "Titulo %s versao %s.", PLUGIN_NAME, g_titleId, g_gameVersion);
+            }
         }
         return nullptr;
     }
+
+    std::printf("[%s] native table at %p (eboot base %p)\n", PLUGIN_NAME,
+                reinterpret_cast<void*>(Invoker::g_tableAddr),
+                reinterpret_cast<void*>(Invoker::g_ebootBase));
 
     if (!InstallHook(tickHandler)) {
         NotifyText("VR Menu: falha ao instalar o hook do menu.");
@@ -198,6 +228,9 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     std::printf("[%s] pid=%d title=%s version=%s base=0x%llx\n", PLUGIN_NAME,
                 info.pid, info.titleid, info.version,
                 (unsigned long long)info.base_address);
+
+    NotifyFmt("%s: plugin carregado (%s v%s). Procurando tabela...",
+              PLUGIN_NAME, info.titleid, info.version);
 
     if (!IsTargetTitle(info.titleid)) {
         // plugins.ini should scope this plugin to GTA V only; if it was

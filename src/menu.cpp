@@ -195,6 +195,7 @@ struct MenuState {
     int scroll[8] = {0};
 };
 MenuState g_menu;
+int g_comboCooldown = 0; // frames restantes apos abrir/fechar (debounce)
 
 void PlaySound(const char* name) {
     if (g_mods.sounds) PLAY_SOUND_FRONTEND(name);
@@ -392,7 +393,7 @@ void ActResetMods(int) {
 void ActUnloadPlugin(int) { g_requestUnload = true; }
 
 void ActInfo(int) {
-    NotifyText("VR Menu v1.1.0 | GTA V 1.00/1.05 (CUSA00411/419/880)\n"
+    NotifyText("VR Menu v1.2.0 | GTA V 1.00/1.05 (CUSA00411/419/880)\n"
                "Story Mode offline. Segure Direita + Quadrado.");
 }
 
@@ -687,10 +688,12 @@ void HandleInput(Option* opts, int count) {
     // Same combo that opens also closes. Kept forgiving on purpose:
     // hold D-Pad Right and tap Square, instead of demanding both
     // buttons land on the exact same frame.
-    if (IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
+    if (g_comboCooldown == 0 &&
+        IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
         IS_DISABLED_CONTROL_PRESSED(CTRL_DPAD_RIGHT)) {
         PlayBack();
         g_menu.open = false;
+        g_comboCooldown = 20;
         return;
     }
     if (IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_CIRCLE)) {
@@ -754,6 +757,7 @@ void HandleInput(Option* opts, int count) {
 } // namespace
 
 void Tick() {
+    if (g_comboCooldown > 0) --g_comboCooldown;
     // One visible confirmation once the player ped exists (i.e. we are
     // actually in Story Mode free roam). The earlier notification fired
     // from the init thread could be missed behind the loading screens.
@@ -773,9 +777,11 @@ void Tick() {
         // Open combo: hold D-Pad Right and tap Square. (Requiring both
         // buttons to be *just* pressed on the identical frame was too
         // finicky to hit reliably at 30 fps.)
-        if (IS_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
+        if (g_comboCooldown == 0 &&
+            IS_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
             IS_CONTROL_PRESSED(CTRL_DPAD_RIGHT)) {
             g_menu.open = true;
+            g_comboCooldown = 20;
             g_menu.depth = 0;
             PlayYes();
         }

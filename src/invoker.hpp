@@ -223,6 +223,17 @@ inline int ModuleSegments(Segment* out, int maxSegs) {
         out[0] = {base, base + 0x4000000ULL, 7};
         return 1;
     }
+    // O eboot Orbis usa vaddr absoluto (0x400000 + offset) em vez de 0-based.
+    // Normalizamos pelo menor vaddr PT_LOAD para valer nos dois casos.
+    uint64_t minVaddr = ~0ULL;
+    for (uint16_t i = 0; i < phnum; ++i) {
+        const uint64_t ph = base + phoff + (uint64_t)i * phentsize;
+        if (*reinterpret_cast<const uint32_t*>(ph) != 1) continue; // PT_LOAD
+        const uint64_t vaddr = *reinterpret_cast<const uint64_t*>(ph + 16);
+        if (vaddr < minVaddr) minVaddr = vaddr;
+    }
+    if (minVaddr == ~0ULL) minVaddr = 0;
+
     int n = 0;
     for (uint16_t i = 0; i < phnum && n < maxSegs; ++i) {
         const uint64_t ph = base + phoff + (uint64_t)i * phentsize;
@@ -231,7 +242,8 @@ inline int ModuleSegments(Segment* out, int maxSegs) {
         const uint64_t vaddr = *reinterpret_cast<const uint64_t*>(ph + 16);
         const uint64_t memsz = *reinterpret_cast<const uint64_t*>(ph + 40);
         if (!memsz) continue;
-        out[n++] = {base + vaddr, base + vaddr + memsz, flags};
+        const uint64_t off = vaddr - minVaddr;
+        out[n++] = {base + off, base + off + memsz, flags};
     }
     if (n == 0) {
         out[0] = {base, base + 0x4000000ULL, 7};
@@ -282,6 +294,87 @@ inline uint64_t ResolveTable() {
     const uint64_t found = ScanForTable();
     g_tableAddr = found ? found : known;
     return g_tableAddr;
+}
+
+// 1 se uma tabela com os hashes conhecidos foi localizada (g_tableAddr
+// atualizado); 0 caso contrario. Pode ser chamada em loop pelo init.
+inline int ProbeTable() {
+    if (g_tableAddr && ValidateTableAt(g_tableAddr) >= 3) return 1;
+    g_tableAddr = 0;
+    const uint64_t known = g_ebootBase + kNativeTableRva;
+    if (ValidateTableAt(known) >= 3) {
+        g_tableAddr = known;
+        return 1;
+    }
+    const uint64_t found = ScanForTable();
+    if (found) {
+        g_tableAddr = found;
+        return 1;
+    }
+    return 0;
+}
+
+// --- deteccao estrutural ----------------------------------------------------
+// Se os hashes de sonda nao aparecem, ainda da pra saber se EXISTE uma
+// tabela de 256 buckets neste processo (nos legiveis, contagens 1..7,
+// handlers executaveis em quase todos os buckets amostrados). Isso separa
+// "tabela nao achada" de "tabela achada, mas hashes trocados (salting)".
+inline int StructuralScore(uint64_t tableAddr) {
+    if (!tableAddr) return 0;
+    Registration** buckets = reinterpret_cast<Registration**>(tableAddr);
+    int score = 0;
+    for (int b = 0; b < 256; b += 16) {
+        Registration* node = buckets[b];
+        if (!IsMappedReadable(reinterpret_cast<uint64_t>(node))) continue;
+        const uint64_t count = node->numEntries;
+        if (count == 0 || count > 7) continue;
+        bool anyExec = false;
+        for (uint64_t i = 0; i < count; ++i) {
+            if (IsMappedExecutable(reinterpret_cast<uint64_t>(node->handlers[i]))) {
+                anyExec = true;
+                break;
+            }
+        }
+        if (anyExec) ++score;
+    }
+    return score; // maximo 16
+}
+
+inline uint64_t ScanStructural() {
+    if (!g_ebootBase) return 0;
+    Segment segs[16];
+    const int nseg = ModuleSegments(segs, 16);
+    uint64_t bestAddr = 0;
+    int bestScore = 0;
+    for (int s = 0; s < nseg; ++s) {
+        if (!(segs[s].flags & 2)) continue; // PF_W
+        const uint64_t begin = segs[s].begin;
+        const uint64_t end = segs[s].end;
+        for (uint64_t cand = begin; cand + 256 * 8 <= end; cand += 8) {
+            Registration** buckets = reinterpret_cast<Registration**>(cand);
+            Registration* node = buckets[0];
+            const uint64_t na = reinterpret_cast<uint64_t>(node);
+            if (!PtrLooksValid(na)) continue;
+            if (!IsMappedReadable(na)) continue;
+            const uint64_t count = node->numEntries;
+            if (count == 0 || count > 7) continue;
+            bool anyExec = false;
+            for (uint64_t i = 0; i < count; ++i) {
+                if (IsMappedExecutable(reinterpret_cast<uint64_t>(node->handlers[i]))) {
+                    anyExec = true;
+                    break;
+                }
+            }
+            if (!anyExec) continue;
+            const int score = StructuralScore(cand);
+            if (score > bestScore) {
+                bestScore = score;
+                bestAddr = cand;
+                if (bestScore >= 14) return bestAddr;
+            }
+        }
+    }
+    return bestScore >= 10 ? bestAddr : 0;
 }
 
 // Bounded lookup: walks bucket `hash & 0xFF` following `next` links.
