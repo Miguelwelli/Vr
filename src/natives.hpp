@@ -190,6 +190,12 @@ constexpr int CTRL_SQUARE     = 22;
 inline bool IS_CONTROL_JUST_PRESSED(int ctrl) {
     return Invoker::Invoke<Bool>(0x580417101DDB492FULL, 0, ctrl) != 0;
 }
+inline bool IS_CONTROL_PRESSED(int ctrl) {
+    return Invoker::Invoke<Bool>(0xF3A21BCD95725A4AULL, 0, ctrl) != 0;
+}
+inline bool IS_DISABLED_CONTROL_PRESSED(int ctrl) {
+    return Invoker::Invoke<Bool>(0xE2587F8CBBD87B1DULL, 0, ctrl) != 0;
+}
 inline bool IS_DISABLED_CONTROL_JUST_PRESSED(int ctrl) {
     return Invoker::Invoke<Bool>(0x91AEF906BCA88877ULL, 0, ctrl) != 0;
 }

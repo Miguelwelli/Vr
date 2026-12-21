@@ -392,8 +392,8 @@ void ActResetMods(int) {
 void ActUnloadPlugin(int) { g_requestUnload = true; }
 
 void ActInfo(int) {
-    NotifyText("VR Menu v1.0.0 | GTA V 1.00 (CUSA00411/419)\n"
-               "Story Mode offline. Direita + Quadrado abre.");
+    NotifyText("VR Menu v1.0.2 | GTA V 1.00 (CUSA00411/419)\n"
+               "Story Mode offline. Segure Direita + Quadrado.");
 }
 
 // --------------------------------------------------------------- per-frame loops
@@ -684,10 +684,11 @@ void HandleInput(Option* opts, int count) {
     if (sel >= count) sel = 0;
     if (count == 0) return;
 
-    // Same combo that opens also closes (must be pressed together,
-    // so it never conflicts with a lone D-Pad Right on a list option).
-    if (IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_DPAD_RIGHT) &&
-        IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_SQUARE)) {
+    // Same combo that opens also closes. Kept forgiving on purpose:
+    // hold D-Pad Right and tap Square, instead of demanding both
+    // buttons land on the exact same frame.
+    if (IS_DISABLED_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
+        IS_DISABLED_CONTROL_PRESSED(CTRL_DPAD_RIGHT)) {
         PlayBack();
         g_menu.open = false;
         return;
@@ -753,13 +754,27 @@ void HandleInput(Option* opts, int count) {
 } // namespace
 
 void Tick() {
+    // One visible confirmation once the player ped exists (i.e. we are
+    // actually in Story Mode free roam). The earlier notification fired
+    // from the init thread could be missed behind the loading screens.
+    static bool s_notifiedLoaded = false;
+    if (!s_notifiedLoaded) {
+        Ped ped = PLAYER_PED_ID();
+        if (ped && DOES_ENTITY_EXIST(ped)) {
+            s_notifiedLoaded = true;
+            NotifyText("VR Menu carregado! Segure Direita + toque Quadrado.");
+        }
+    }
+
     int frame = GET_FRAME_COUNT();
     ApplyLoops(frame);
 
     if (!g_menu.open) {
-        // Open combo: D-Pad Right + Square pressed on the same frame.
-        if (IS_CONTROL_JUST_PRESSED(CTRL_DPAD_RIGHT) &&
-            IS_CONTROL_JUST_PRESSED(CTRL_SQUARE)) {
+        // Open combo: hold D-Pad Right and tap Square. (Requiring both
+        // buttons to be *just* pressed on the identical frame was too
+        // finicky to hit reliably at 30 fps.)
+        if (IS_CONTROL_JUST_PRESSED(CTRL_SQUARE) &&
+            IS_CONTROL_PRESSED(CTRL_DPAD_RIGHT)) {
             g_menu.open = true;
             g_menu.depth = 0;
             PlayYes();
