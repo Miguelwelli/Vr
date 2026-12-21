@@ -6,8 +6,8 @@
 
 #include <orbis/libkernel.h>
 
-void NotifyText(const char* text) {
-    if (!text || !*text) return;
+int NotifyText(const char* text) {
+    if (!text || !*text) return -1;
     OrbisNotificationRequest req;
     std::memset(&req, 0, sizeof(req));
     req.type = NotificationRequest;
@@ -16,14 +16,14 @@ void NotifyText(const char* text) {
     std::snprintf(req.message, sizeof(req.message), "%s", text);
     std::snprintf(req.iconUri, sizeof(req.iconUri), "%s",
                   "cxml://psnotification/tex_icon_system");
-    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+    return sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 
-void NotifyFmt(const char* fmt, ...) {
+int NotifyFmt(const char* fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    NotifyText(buf);
+    return NotifyText(buf);
 }

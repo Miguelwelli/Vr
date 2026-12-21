@@ -12,6 +12,7 @@
 // host title on some firmwares.
 // ---------------------------------------------------------------------------
 
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -28,9 +29,9 @@
 #include "notify.hpp"
 
 #define PLUGIN_NAME "vr_menu"
-#define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00 - Story Mode"
+#define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00/1.05 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010200 // 1.2.0
+#define PLUGIN_VERSION_HEX 0x00010202 // 1.2.2
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -49,6 +50,29 @@ int g_cacheCount = 0;
 } // namespace Invoker
 
 extern volatile bool g_requestUnload; // defined in menu.cpp
+
+// ---------------------------------------------------------------------------
+// Diagnostic file log: /data/GoldHEN/vr_menu.log (appended at every stage).
+// Lets us tell apart "loader never called us" from "we ran but failed later"
+// even when on-screen notifications are not visible.
+// ---------------------------------------------------------------------------
+static void LogText(const char* text) {
+    std::FILE* f = std::fopen("/data/GoldHEN/vr_menu.log", "a");
+    if (!f) return;
+    std::fputs(text, f);
+    std::fputc('\n', f);
+    std::fflush(f);
+    std::fclose(f);
+}
+
+static void LogFmt(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    LogText(buf);
+}
 
 namespace {
 
@@ -74,6 +98,9 @@ void GameTickHook(Invoker::NativeCallContext* ctx) {
     // Always run the original native first so the game scripts that
     // called IS_PLAYER_ONLINE get their normal result.
     if (g_origTickHandler) g_origTickHandler(ctx);
+
+    static bool s_firstTick = false;
+    if (!s_firstTick) { s_firstTick = true; LogText("tick: first hook call"); }
 
     if (!g_running || !g_hookInstalled) return;
 
@@ -155,12 +182,15 @@ void* InitWorker(void*) {
     // The game registers its natives during boot, and the table scan is
     // most reliable once registration finished. Wait a bit, then keep
     // retrying for up to ~1 minute instead of giving up on the first try.
+    LogText("init: worker started (waiting for game boot)");
     sceKernelUsleep(3 * 1000 * 1000);
 
     Invoker::Handler tickHandler = nullptr;
     int tableOk = 0;
     for (int attempt = 0; attempt < 30 && g_running; ++attempt) {
         tableOk = Invoker::ProbeTable();
+        LogFmt("init: probe attempt %d -> ok=%d table=0x%llx", attempt, tableOk,
+               (unsigned long long)Invoker::g_tableAddr);
         if (tableOk) {
             tickHandler = Invoker::GetHandler(Natives::H_IS_PLAYER_ONLINE);
             Invoker::Handler hashKey = Invoker::GetHandler(Natives::H_GET_HASH_KEY);
@@ -179,6 +209,8 @@ void* InitWorker(void*) {
         if (g_running) {
             // Distingue "tabela existe mas hashes mudaram" de "nao achei nada".
             uint64_t structural = Invoker::ScanStructural();
+            LogFmt("init: probes failed, structural candidate=0x%llx",
+                   (unsigned long long)structural);
             if (structural) {
                 std::printf("[%s] structural table candidate at %p\n", PLUGIN_NAME,
                             reinterpret_cast<void*>(structural));
@@ -198,10 +230,12 @@ void* InitWorker(void*) {
                 reinterpret_cast<void*>(Invoker::g_ebootBase));
 
     if (!InstallHook(tickHandler)) {
+        LogText("init: HOOK INSTALL FAILED");
         NotifyText("VR Menu: falha ao instalar o hook do menu.");
         return nullptr;
     }
 
+    LogText("init: hook installed, menu ready");
     NotifyText("VR Menu carregado! No GTA V aperte Direita + Quadrado.");
     return nullptr;
 }
@@ -217,13 +251,16 @@ bool IsTargetTitle(const char* titleId) {
 extern "C" __attribute__((visibility("default")))
 int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
+    LogText("plugin_load: entered");
     std::printf("[GoldHEN] %s <%s\\Ver.0x%08x> %s\n", g_pluginName, PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
     std::printf("[GoldHEN] Plugin Author(s): %s\n", PLUGIN_AUTH);
 
     struct proc_info info{};
-    if (sys_sdk_proc_info(&info) != 0) {
+    int procRet = sys_sdk_proc_info(&info);
+    if (procRet != 0) {
         std::printf("[%s] sys_sdk_proc_info failed\n", PLUGIN_NAME);
+        LogFmt("plugin_load: sys_sdk_proc_info failed ret=%d", procRet);
         return 0;
     }
     std::snprintf(g_titleId, sizeof(g_titleId), "%s", info.titleid);
@@ -231,18 +268,31 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     std::printf("[%s] pid=%d title=%s version=%s base=0x%llx\n", PLUGIN_NAME,
                 info.pid, info.titleid, info.version,
                 (unsigned long long)info.base_address);
+    LogFmt("plugin_load: pid=%d title=%s version=%s base=0x%llx",
+           info.pid, info.titleid, info.version,
+           (unsigned long long)info.base_address);
 
-    NotifyFmt("%s: plugin carregado (%s v%s). Procurando tabela...",
+    int notifyRet = NotifyFmt("%s: plugin carregado (%s v%s). Procurando tabela...",
               PLUGIN_NAME, info.titleid, info.version);
+    LogFmt("plugin_load: notification ret=%d", notifyRet);
 
     if (!IsTargetTitle(info.titleid)) {
         // plugins.ini should scope this plugin to GTA V only; if it was
         // loaded everywhere by mistake, stay inert in other titles.
         std::printf("[%s] not GTA V (%s) -- inert\n", PLUGIN_NAME, info.titleid);
+        LogFmt("plugin_load: not GTA V (title=%s) -- inert", info.titleid);
         return 0;
     }
     if (!info.base_address) {
         std::printf("[%s] no base address -- inert\n", PLUGIN_NAME);
+        LogText("plugin_load: no base address -- inert");
+        return 0;
+    }
+
+    if (__atomic_exchange_n(&g_pluginLoaded, 1, __ATOMIC_ACQUIRE)) {
+        std::printf("[%s] plugin_load called again -- already loaded, ignoring\n",
+                    PLUGIN_NAME);
+        LogText("plugin_load: duplicate call ignored");
         return 0;
     }
 
@@ -250,11 +300,15 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     g_running = true;
     g_requestUnload = false;
 
-    if (scePthreadCreate(&g_initThread, nullptr, &InitWorker, nullptr,
-                         "vr_menu_init") != 0) {
+    int threadRet = scePthreadCreate(&g_initThread, nullptr, &InitWorker, nullptr,
+                                     "vr_menu_init");
+    if (threadRet != 0) {
         std::printf("[%s] failed to create init thread\n", PLUGIN_NAME);
+        LogFmt("plugin_load: scePthreadCreate failed ret=%d", threadRet);
         g_running = false;
         NotifyText("VR Menu: falha ao criar a thread inicial.");
+    } else {
+        LogText("plugin_load: init thread created");
     }
     return 0;
 }
@@ -264,6 +318,7 @@ int32_t plugin_unload(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
     std::printf("[GoldHEN] <%s\\Ver.0x%08x> %s\n", PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
+    LogText("plugin_unload: called");
     g_running = false;
     __atomic_store_n(&g_pluginLoaded, 0, __ATOMIC_RELEASE);
     if (g_hookInstalled) {
@@ -283,11 +338,13 @@ int32_t plugin_unload(int32_t argc, const char* argv[]) {
 extern "C" __attribute__((weak, visibility("hidden")))
 int32_t module_start(int64_t argc, const void* args) {
     (void)argc; (void)args;
+    LogText("module_start: vr_menu module mapped into process");
     return 0;
 }
 
 extern "C" __attribute__((weak, visibility("hidden")))
 int32_t module_stop(int64_t argc, const void* args) {
     (void)argc; (void)args;
+    LogText("module_stop: called");
     return 0;
 }
