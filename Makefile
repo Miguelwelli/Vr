@@ -49,7 +49,11 @@ CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
           -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include \
           -I$(GOLDHEN_SDK)/include -Isrc
 CXXFLAGS := $(CFLAGS) -std=c++17 -isystem $(TOOLCHAIN)/include/c++/v1
-LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x -e _init \
+# --export-dynamic is REQUIRED: GoldHEN's plugin_loader locates plugin_load,
+# plugin_unload and g_pluginName with sceKernelDlsym (.dynsym). A plain -pie
+# link keeps defined symbols only in .symtab, so Dlsym fails and the loader
+# silently skips the plugin (no notification, no menu -- v1.2.0 bug).
+LDFLAGS := -m elf_x86_64 -pie --export-dynamic --script $(TOOLCHAIN)/link.x -e _init \
            --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(LIBS)
 
 TARGET_ELF := $(BUILD)/$(TARGET).elf

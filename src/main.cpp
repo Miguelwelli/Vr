@@ -53,6 +53,9 @@ extern volatile bool g_requestUnload; // defined in menu.cpp
 namespace {
 
 volatile bool g_running = false;
+volatile int g_pluginLoaded = 0; // double-load guard: if the plugin is listed
+                                 // in both [default] and a title section, the
+                                 // loader may call plugin_load twice.
 volatile bool g_hookInstalled = false;
 volatile bool g_hookIsSwap = false;
 
@@ -262,6 +265,7 @@ int32_t plugin_unload(int32_t argc, const char* argv[]) {
     std::printf("[GoldHEN] <%s\\Ver.0x%08x> %s\n", PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
     g_running = false;
+    __atomic_store_n(&g_pluginLoaded, 0, __ATOMIC_RELEASE);
     if (g_hookInstalled) {
         if (g_hookIsSwap && g_swapNode) {
             g_swapNode->handlers[g_swapIndex] = g_origTickHandler;
