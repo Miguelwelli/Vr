@@ -1,0 +1,9 @@
+; VR Menu -- GoldHEN plugin para GTA V (PS4) versao 1.00
+; Copie o conteudo deste arquivo para /data/GoldHEN/plugins.ini
+; (ou acrescente estas linhas ao seu plugins.ini existente)
+
+[CUSA00411]
+/data/GoldHEN/plugins/vr_menu.prx=true
+
+[CUSA00419]
+/data/GoldHEN/plugins/vr_menu.prx=true

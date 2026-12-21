@@ -1,0 +1,91 @@
+name: Build VR Menu (.prx)
+
+on:
+  push:
+    branches: [main, master, 'arena/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-prx:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install clang / lld / llvm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make git wget tar
+
+      - name: Install OpenOrbis PS4 Toolchain
+        run: |
+          mkdir -p "$HOME/OpenOrbis"
+          wget -q https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -O /tmp/oo.tar.gz
+          tar -xzf /tmp/oo.tar.gz -C "$HOME/OpenOrbis"
+          for d in "$HOME/OpenOrbis" "$HOME"/OpenOrbis/*/; do
+            if [ -e "${d}include" ] && [ -e "${d}link.x" ]; then
+              echo "OO_PS4_TOOLCHAIN=${d%/}" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          test -n "$OO_PS4_TOOLCHAIN"
+          ls "$OO_PS4_TOOLCHAIN"
+
+      - name: Clone GoldHEN Plugins SDK
+        run: |
+          mkdir -p external
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git external/GoldHEN_Plugins_SDK
+
+      - name: Build vr_menu.prx
+        run: make
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vr_menu_prx
+          path: build/vr_menu.prx
+
+      - name: Commit built prx back to dist/ (push only)
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p dist
+          cp build/vr_menu.prx dist/vr_menu.prx
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dist/vr_menu.prx
+          if git diff --cached --quiet; then
+            echo "dist/vr_menu.prx unchanged"
+            exit 0
+          fi
+          git commit -m "ci: atualiza dist/vr_menu.prx [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Publish release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cat > /tmp/release_notes.md <<'EOF'
+          Plugin GoldHEN (.prx) para **GTA V PS4 versao 1.00** (CUSA00411 EU / CUSA00419 US), com menu in-game de mods para o Modo Historia.
+
+          ### Instalar
+          1. Ative o **Plugin Loader** nas configuracoes do GoldHEN.
+          2. Copie `vr_menu.prx` para `/data/GoldHEN/plugins/`.
+          3. Em `/data/GoldHEN/plugins.ini`, adicione (ou use o `plugins.ini.example`):
+             ```
+             [CUSA00411]
+             /data/GoldHEN/plugins/vr_menu.prx=true
+             ```
+          4. Abra o GTA V 1.00 e aperte **Direita + Quadrado** para abrir o menu.
+
+          Somente Modo Historia/offline. Nao usar online.
+          EOF
+          gh release create "$TAG" build/vr_menu.prx plugins.ini.example \
+            --title "VR Menu $TAG (GTA V 1.00)" \
+            --notes-file /tmp/release_notes.md

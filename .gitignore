@@ -1,0 +1,13 @@
+# Toolchain / SDKs baixados localmente (scripts/setup.sh)
+external/
+OpenOrbis/
+openorbis_toolchain.tar.gz
+
+# Build
+build/
+*.o
+*.elf
+*.oelf
+
+# Local
+.vscode/
