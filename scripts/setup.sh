@@ -27,7 +27,7 @@ tar -xzf openorbis_toolchain.tar.gz -C OpenOrbis
 # O tarball pode ter uma pasta raiz (PS4Toolchain/); ache a raiz real:
 # a pasta que contem include/ e link.x ao mesmo tempo.
 OO_ROOT=""
-for d in "$PWD"/OpenOrbis "$PWD"/OpenOrbis/*/; do
+for d in "$PWD"/OpenOrbis/ "$PWD"/OpenOrbis/*/; do
     if [ -e "${d}include" ] && [ -e "${d}link.x" ]; then
         OO_ROOT="${d%/}"
         break

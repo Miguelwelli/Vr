@@ -27,14 +27,13 @@ jobs:
           mkdir -p "$HOME/OpenOrbis"
           wget -q https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -O /tmp/oo.tar.gz
           tar -xzf /tmp/oo.tar.gz -C "$HOME/OpenOrbis"
-          for d in "$HOME/OpenOrbis" "$HOME"/OpenOrbis/*/; do
-            if [ -e "${d}include" ] && [ -e "${d}link.x" ]; then
-              echo "OO_PS4_TOOLCHAIN=${d%/}" >> "$GITHUB_ENV"
-              break
-            fi
-          done
-          test -n "$OO_PS4_TOOLCHAIN"
-          ls "$OO_PS4_TOOLCHAIN"
+          INCLUDE_DIR=$(find "$HOME/OpenOrbis" -maxdepth 3 -type d -name include | head -n 1)
+          test -n "$INCLUDE_DIR"
+          OO_ROOT=$(dirname "$INCLUDE_DIR")
+          export OO_PS4_TOOLCHAIN="$OO_ROOT"
+          echo "OO_PS4_TOOLCHAIN=$OO_ROOT" >> "$GITHUB_ENV"
+          ls -la "$OO_ROOT"
+          ls "$OO_ROOT/bin/linux"
 
       - name: Clone GoldHEN Plugins SDK
         run: |
