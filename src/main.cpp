@@ -30,7 +30,7 @@
 #define PLUGIN_NAME "vr_menu"
 #define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010002 // 1.0.2
+#define PLUGIN_VERSION_HEX 0x00010100 // 1.1.0
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -42,6 +42,7 @@ __attribute__((visibility("default"))) uint32_t g_pluginVersion = PLUGIN_VERSION
 // Defined here, declared in invoker.hpp.
 namespace Invoker {
 uint64_t g_ebootBase = 0;
+uint64_t g_tableAddr = 0;
 uint64_t g_cacheHashes[192];
 Handler g_cacheFns[192];
 int g_cacheCount = 0;
@@ -62,6 +63,7 @@ uint64_t g_swapIndex = 0;
 
 uint64_t g_initThread = 0;
 char g_titleId[16] = {0};
+char g_gameVersion[8] = {0};
 
 void GameTickHook(Invoker::NativeCallContext* ctx) {
     // Always run the original native first so the game scripts that
@@ -135,6 +137,12 @@ void* InitWorker(void*) {
     // then retry until the handlers we need show up in the table.
     sceKernelUsleep(3 * 1000 * 1000);
 
+    // Resolve a tabela de natives (RVA fixo da 1.00 ou scan, p/ 1.05 etc.)
+    Invoker::ResolveTable();
+    std::printf("[%s] native table at %p (eboot base %p)\n", PLUGIN_NAME,
+                reinterpret_cast<void*>(Invoker::g_tableAddr),
+                reinterpret_cast<void*>(Invoker::g_ebootBase));
+
     Invoker::Handler tickHandler = nullptr;
     for (int attempt = 0; attempt < 120 && g_running; ++attempt) {
         tickHandler = Invoker::GetHandler(Natives::H_IS_PLAYER_ONLINE);
@@ -151,7 +159,7 @@ void* InitWorker(void*) {
                     PLUGIN_NAME, reinterpret_cast<void*>(Invoker::g_ebootBase));
         if (g_running) {
             NotifyFmt("%s: tabela de natives nao encontrada.\n"
-                      "Confirme GTA V 1.00 (%s).", PLUGIN_NAME, g_titleId);
+                      "Titulo %s versao %s.", PLUGIN_NAME, g_titleId, g_gameVersion);
         }
         return nullptr;
     }
@@ -167,7 +175,8 @@ void* InitWorker(void*) {
 
 bool IsTargetTitle(const char* titleId) {
     return std::strncmp(titleId, "CUSA00411", 9) == 0 ||
-           std::strncmp(titleId, "CUSA00419", 9) == 0;
+           std::strncmp(titleId, "CUSA00419", 9) == 0 ||
+           std::strncmp(titleId, "CUSA00880", 9) == 0;
 }
 
 } // namespace
@@ -185,6 +194,7 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
         return 0;
     }
     std::snprintf(g_titleId, sizeof(g_titleId), "%s", info.titleid);
+    std::snprintf(g_gameVersion, sizeof(g_gameVersion), "%s", info.version);
     std::printf("[%s] pid=%d title=%s version=%s base=0x%llx\n", PLUGIN_NAME,
                 info.pid, info.titleid, info.version,
                 (unsigned long long)info.base_address);

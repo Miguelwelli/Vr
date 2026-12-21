@@ -20,6 +20,9 @@
 #include <type_traits>
 #include <type_traits>
 
+extern "C" int32_t sceKernelQueryMemoryProtection(void* addr, void** start,
+                                                  void** end, int32_t* prot);
+
 namespace Invoker {
 
 struct Vector3 {
@@ -81,18 +84,204 @@ constexpr uint64_t kNativeTableRva = 0x3244A28ULL; // 0x3644A28 - 0x400000
 constexpr uint64_t kNoAslrBase     = 0x400000ULL;
 
 extern uint64_t g_ebootBase;      // runtime base from sys_sdk_proc_info()
+extern uint64_t g_tableAddr;      // scrNativeRegistrationTable resolvida (0 = usar RVA fixo)
 extern uint64_t g_cacheHashes[192];
 extern Handler  g_cacheFns[192];
 extern int      g_cacheCount;
 
 inline Registration** Table() {
-    return reinterpret_cast<Registration**>(g_ebootBase + kNativeTableRva);
+    const uint64_t addr = g_tableAddr ? g_tableAddr : (g_ebootBase + kNativeTableRva);
+    return reinterpret_cast<Registration**>(addr);
 }
 
 inline bool PtrLooksValid(uint64_t v) {
-    if (!v) return false;
-    // eboot.bin sits in the low user range right above its runtime base.
-    return v >= g_ebootBase && v < g_ebootBase + 0x10000000ULL;
+    // Canonical low-half user address, 8-byte aligned. NOTE: registration
+    // nodes live on the game's heap, NOT inside the eboot image, so no
+    // range check against the module base is valid here -- and a plain
+    // dereference of an unmapped address would crash the game. Callers
+    // that are about to dereference must go through IsMappedReadable().
+    return v >= 0x10000ULL && v < (1ULL << 47) && (v & 7) == 0;
+}
+
+inline bool QueryProt(uint64_t v, int32_t* outProt) {
+    void* start = nullptr;
+    void* end = nullptr;
+    int32_t prot = 0;
+    if (sceKernelQueryMemoryProtection(reinterpret_cast<void*>(v), &start,
+                                       &end, &prot) != 0) {
+        return false;
+    }
+    if (reinterpret_cast<uint64_t>(start) > v ||
+        reinterpret_cast<uint64_t>(end) <= v) {
+        return false;
+    }
+    *outProt = prot;
+    return true;
+}
+
+inline bool IsMappedReadable(uint64_t v) {
+    if (!PtrLooksValid(v)) return false;
+    int32_t prot = 0;
+    return QueryProt(v, &prot) && (prot & 0x1) != 0; // VM_PROT_READ
+}
+
+inline bool IsMappedExecutable(uint64_t v) {
+    if (v < 0x10000ULL || v >= (1ULL << 47)) return false;
+    int32_t prot = 0;
+    return QueryProt(v, &prot) && (prot & 0x4) != 0; // VM_PROT_EXECUTE
+}
+
+
+// --- descoberta da tabela ---------------------------------------------------
+// Builds 1.00 e 1.05 do PS4 usam o mesmo formato classico e (ate prova em
+// contrario) os mesmos hashes da era 1.00, mas o RVA da tabela muda entre
+// builds. Em vez de depender de um unico RVA, validamos a tabela com hashes
+// conhecidos e, se o RVA padrao nao validar, varremos a imagem do eboot
+// procurando um array de 256 buckets que contenha esses hashes.
+constexpr uint64_t kProbeGetHashKey     = 0xD24D37CC275948CCULL;
+constexpr uint64_t kProbeIsPlayerOnline = 0xF25D331DC2627BBCULL;
+constexpr uint64_t kProbeGetFrameCount  = 0xFC8202EFC642E6F2ULL;
+constexpr uint64_t kProbePlayerPedId    = 0xD80958FC74E988A6ULL;
+constexpr uint64_t kProbeDrawRect       = 0x3A618A217E5154F0ULL;
+constexpr uint64_t kProbes[] = {kProbeGetHashKey, kProbeIsPlayerOnline,
+                                kProbeGetFrameCount, kProbePlayerPedId,
+                                kProbeDrawRect};
+
+inline Handler FindInTable(uint64_t tableAddr, uint64_t hash) {
+    if (!tableAddr) return nullptr;
+    Registration** buckets = reinterpret_cast<Registration**>(tableAddr);
+    Registration* node = buckets[hash & 0xFF];
+    for (int depth = 0; node && depth < 1024; ++depth) {
+        if (!IsMappedReadable(reinterpret_cast<uint64_t>(node))) return nullptr;
+        const uint64_t count = node->numEntries;
+        if (count == 0 || count > 7) return nullptr;
+        for (uint64_t i = 0; i < count; ++i) {
+            if (node->hashes[i] == hash) {
+                Handler fn = node->handlers[i];
+                if (!IsMappedExecutable(reinterpret_cast<uint64_t>(fn))) return nullptr;
+                return fn;
+            }
+        }
+        node = node->next;
+    }
+    return nullptr;
+}
+
+// Quantos hashes de sonda esta tabela contem (0..5).
+inline int ValidateTableAt(uint64_t tableAddr) {
+    int found = 0;
+    for (uint64_t h : kProbes) {
+        if (FindInTable(tableAddr, h)) ++found;
+    }
+    return found;
+}
+
+// Tamanho mapeado do eboot, lido do ELF header em g_ebootBase (phdrs PT_LOAD).
+inline uint64_t ModuleSpan() {
+    const uint64_t base = g_ebootBase;
+    if (!base) return 0;
+    const uint32_t magic = *reinterpret_cast<const uint32_t*>(base);
+    if (magic != 0x464C457FULL) return 0x4000000ULL; // fallback de 64 MiB
+    const uint64_t phoff = *reinterpret_cast<const uint64_t*>(base + 32);
+    const uint16_t phentsize = *reinterpret_cast<const uint16_t*>(base + 54);
+    uint16_t phnum = *reinterpret_cast<const uint16_t*>(base + 56);
+    if (phnum == 0 || phnum > 64 || phentsize < 56) return 0x4000000ULL;
+    if (phnum == 0xFFFF) { // PN_XNUM: real count tambem pode estar no section header 0; fallback seguro
+        return 0x4000000ULL;
+    }
+    uint64_t end = 0;
+    for (uint16_t i = 0; i < phnum; ++i) {
+        const uint64_t ph = base + phoff + (uint64_t)i * phentsize;
+        const uint32_t type = *reinterpret_cast<const uint32_t*>(ph);
+        if (type != 1) continue; // PT_LOAD
+        const uint64_t vaddr = *reinterpret_cast<const uint64_t*>(ph + 16);
+        const uint64_t memsz = *reinterpret_cast<const uint64_t*>(ph + 40);
+        if (vaddr + memsz > end) end = vaddr + memsz;
+    }
+    if (end == 0 || end > 0x10000000ULL) return 0x4000000ULL;
+    return (end + 0xFFF) & ~0xFFFULL;
+}
+
+// Segmentos PT_LOAD do eboot (lidos do ELF header), para a varredura.
+struct Segment {
+    uint64_t begin, end;
+    uint32_t flags;
+};
+
+inline int ModuleSegments(Segment* out, int maxSegs) {
+    const uint64_t base = g_ebootBase;
+    if (!base) return 0;
+    const uint32_t magic = *reinterpret_cast<const uint32_t*>(base);
+    if (magic != 0x464C457FULL) {
+        out[0] = {base, base + 0x4000000ULL, 7};
+        return 1;
+    }
+    const uint64_t phoff = *reinterpret_cast<const uint64_t*>(base + 32);
+    const uint16_t phentsize = *reinterpret_cast<const uint16_t*>(base + 54);
+    const uint16_t phnum = *reinterpret_cast<const uint16_t*>(base + 56);
+    if (phnum == 0 || phnum >= 0xFFFF || phentsize < 56) {
+        out[0] = {base, base + 0x4000000ULL, 7};
+        return 1;
+    }
+    int n = 0;
+    for (uint16_t i = 0; i < phnum && n < maxSegs; ++i) {
+        const uint64_t ph = base + phoff + (uint64_t)i * phentsize;
+        if (*reinterpret_cast<const uint32_t*>(ph) != 1) continue; // PT_LOAD
+        const uint32_t flags = *reinterpret_cast<const uint32_t*>(ph + 4);
+        const uint64_t vaddr = *reinterpret_cast<const uint64_t*>(ph + 16);
+        const uint64_t memsz = *reinterpret_cast<const uint64_t*>(ph + 40);
+        if (!memsz) continue;
+        out[n++] = {base + vaddr, base + vaddr + memsz, flags};
+    }
+    if (n == 0) {
+        out[0] = {base, base + 0x4000000ULL, 7};
+        return 1;
+    }
+    return n;
+}
+
+// Varre os segmentos gravaveis procurando o array de 256 ponteiros da tabela.
+// A tabela fica em .data/.bss do eboot; os nos ficam no heap do jogo, por
+// isso cada ponteiro so e dereferenciado depois de confirmar o mapeamento.
+inline uint64_t ScanForTable() {
+    if (!g_ebootBase) return 0;
+    Segment segs[16];
+    const int nseg = ModuleSegments(segs, 16);
+    const uint64_t bucket = kProbeIsPlayerOnline & 0xFF;
+    for (int s = 0; s < nseg; ++s) {
+        if (!(segs[s].flags & 2)) continue; // PF_W: so segmentos gravaveis
+        const uint64_t begin = segs[s].begin;
+        const uint64_t end = segs[s].end;
+        for (uint64_t cand = begin; cand + 256 * 8 <= end; cand += 8) {
+            Registration** buckets = reinterpret_cast<Registration**>(cand);
+            Registration* node = buckets[bucket];
+            const uint64_t na = reinterpret_cast<uint64_t>(node);
+            if (!PtrLooksValid(na)) continue;
+            if (!IsMappedReadable(na)) continue;
+            const uint64_t count = node->numEntries;
+            if (count == 0 || count > 7) continue;
+            bool has = false;
+            for (uint64_t i = 0; i < count; ++i) {
+                if (node->hashes[i] == kProbeIsPlayerOnline) { has = true; break; }
+            }
+            if (!has) continue;
+            if (ValidateTableAt(cand) >= 3) return cand;
+        }
+    }
+    return 0;
+}
+
+// Resolve a tabela: RVA padrao (1.00) se validar, senao scan (1.05 etc.).
+inline uint64_t ResolveTable() {
+    if (g_tableAddr) return g_tableAddr;
+    const uint64_t known = g_ebootBase + kNativeTableRva;
+    if (ValidateTableAt(known) >= 3) {
+        g_tableAddr = known;
+        return known;
+    }
+    const uint64_t found = ScanForTable();
+    g_tableAddr = found ? found : known;
+    return g_tableAddr;
 }
 
 // Bounded lookup: walks bucket `hash & 0xFF` following `next` links.
@@ -105,26 +294,14 @@ inline Handler GetHandler(uint64_t hash) {
         if (g_cacheHashes[i] == hash) return g_cacheFns[i];
     }
 
-    Registration* node = Table()[hash & 0xFF];
-    for (int depth = 0; node && depth < 1024; ++depth) {
-        if (!PtrLooksValid(reinterpret_cast<uint64_t>(node))) return nullptr;
-        const uint64_t count = node->numEntries;
-        if (count == 0 || count > 7) return nullptr;
-        for (uint64_t i = 0; i < count; ++i) {
-            if (node->hashes[i] == hash) {
-                Handler fn = node->handlers[i];
-                if (!PtrLooksValid(reinterpret_cast<uint64_t>(fn))) return nullptr;
-                if (g_cacheCount < 192) {
-                    g_cacheHashes[g_cacheCount] = hash;
-                    g_cacheFns[g_cacheCount] = fn;
-                    ++g_cacheCount;
-                }
-                return fn;
-            }
-        }
-        node = node->next;
+    const uint64_t addr = g_tableAddr ? g_tableAddr : (g_ebootBase + kNativeTableRva);
+    Handler fn = FindInTable(addr, hash);
+    if (fn && g_cacheCount < 192) {
+        g_cacheHashes[g_cacheCount] = hash;
+        g_cacheFns[g_cacheCount] = fn;
+        ++g_cacheCount;
     }
-    return nullptr;
+    return fn;
 }
 
 // Find the registration slot for a hash (used by the table-swap fallback
@@ -133,7 +310,7 @@ inline Registration* FindSlot(uint64_t hash, uint64_t* outIndex) {
     if (!g_ebootBase) return nullptr;
     Registration* node = Table()[hash & 0xFF];
     for (int depth = 0; node && depth < 1024; ++depth) {
-        if (!PtrLooksValid(reinterpret_cast<uint64_t>(node))) return nullptr;
+        if (!IsMappedReadable(reinterpret_cast<uint64_t>(node))) return nullptr;
         const uint64_t count = node->numEntries;
         if (count == 0 || count > 7) return nullptr;
         for (uint64_t i = 0; i < count; ++i) {

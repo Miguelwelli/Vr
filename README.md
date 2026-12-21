@@ -2,7 +2,11 @@
 
 Plugin `.prx` para **GoldHEN** (PS4 desbloqueado, ex.: firmware 13.52 com
 GoldHEN) que adiciona um **menu de mods dentro do GTA V** na versão **1.00**
-(CUSA00411 EU / CUSA00419 US).
+(CUSA00411 EU / CUSA00419 US). A partir da v1.1.0 o plugin também **localiza
+a tabela de natives automaticamente** (varredura + validação por hashes),
+o que cobre builds vizinhas como a **1.05 EU** que usam o mesmo formato
+clássico e os mesmos hashes — se os hashes da sua build forem diferentes,
+o plugin avisa em vez de travar.
 
 > ⚠️ **Somente Modo História, offline.** GTA V 1.00 nem tem GTA Online no
 > PS4, e este plugin não tem função de rede. Não use menues/modificações em
@@ -117,8 +121,10 @@ compila o `.prx` no GitHub Actions, publica o artifact e atualiza
 
 ## Limitações conhecidas
 
-- Só funciona no GTA V **1.00** EU/US. Atualizações (1.27+) têm outra
-  tabela/hashes e exigiriam outro perfil de offsets.
+- Builds 1.27+ têm tabela/hashes diferentes ("salting"/ofuscação) e
+  exigiriam outro perfil de offsets. 1.00 é o alvo principal; 1.05 entra
+  pela localização automática da tabela, desde que os hashes sejam os
+  mesmos da era 1.00.
 - Sem NPCs spawnados, sem editor de roupas/skins e sem Lua/scripts
   externos por enquanto — o foco é o menu de mods clássico (jogador,
   armas, veículos, teleporte, mundo).
