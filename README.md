@@ -43,9 +43,9 @@ Veja [Compilando](#compilando) abaixo.
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
 4. Abra o GTA V (versão **01.05**) e entre no **Modo História**.
-5. Devem aparecer as notificações *"GTAV_Menu_105 v1.05.2: plugin carregado.
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.05.3: plugin carregado.
    Procurando tabela de natives..."* e, ao terminar,
-   *"GTAV_Menu_105 v1.05.2 carregado (CUSA00411 01.05)! Aperte o Touchpad p/ abrir o menu."*
+   *"GTAV_Menu_105 v1.05.3 carregado (CUSA00411 01.05)! Aperte o Touchpad p/ abrir o menu."*
 6. **Aperte o Touchpad** do DualShock 4 para abrir/fechar o menu.
 
 ### Controles

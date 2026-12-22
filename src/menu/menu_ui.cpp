@@ -12,12 +12,16 @@ namespace {
 // IDs de controle no PS4 (grupo 0). Dois mapeamentos sao consultados
 // para cada botao, porque nem todo build/thread enxerga os dois:
 //  * "frontend": Up188 Down187 Left189 Right190 X201 O202 Quadrado203
-//    L1 205 R1 206
-//  * "script pad" (botoes fisicos do PS4 expostos aos scripts):
-//    DPad Cima232 Baixo233 Esquerda234 Direita235, Touchpad244
-// E aliases de gameplay do PS4: X=18 (ENTER), O=79, Quadrado=22 (JUMP).
-// (Em console real, o D-Pad so respondia pelo mapeamento script-pad;
-// menus PS4 1.00/1.27 de referencia usam exatamente esses IDs.)
+//    L1 205 R1 206 - lidos pela variante "disabled" (o jogo desabilita
+//    os controles frontend durante o gameplay; o menu PS4 de referencia
+//    verificado em console usa exatamente este caminho);
+//  * "script pad": DPad Cima232 Baixo233 Esquerda234 Direita235,
+//    Touchpad244 (confirmado em console: abre o menu);
+//  * fallback fisico: Quadrado=22 (JUMP).
+// Leituras por estado (nao so JUST_PRESSED, que o jogo pode consumir
+// antes do nosso tick em builds antigos) com bordas detectadas por nos
+// + debounce. O ID 79 NAO e lido como "voltar": e INPUT_VEH_LOOK_BEHIND
+// (clique do analogico direito), que disparava cancelamentos fantasmas.
 constexpr int kCtrlDown   = 187;
 constexpr int kCtrlUp     = 188;
 constexpr int kCtrlLeft   = 189;
@@ -34,8 +38,7 @@ constexpr int kCtrlPadLeft  = 234;
 constexpr int kCtrlPadRight = 235;
 constexpr int kCtrlTouchpad = 244; // botao fisico touchpad do DualShock 4
 
-constexpr int kCtrlCrossGameplay  = 18; // X no mapeamento de gameplay PS4
-constexpr int kCtrlCircleGameplay = 79; // O no mapeamento de gameplay PS4
+constexpr int kCtrlCrossGameplay  = 18; // fallback do X (SKIP_CUTSCENE e ligado ao Cross no PS4)
 constexpr int kCtrlSquareGameplay = 22; // Quadrado (JUMP) no PS4
 
 constexpr float kMenuX      = 0.82f;
@@ -86,14 +89,21 @@ void PlaySound(const char* name) {
     AUDIO::PLAY_SOUND_FRONTEND(-1, name, "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
 }
 
-// Estado fisico (pressed) de um controle, nas variantes normal e
-// "disabled": com o menu aberto as acoes sao desabilitadas, entao so a
-// variante disabled enxerga o input; fechado, acontece o contrario.
-// As bordas de subida sao detectadas por nos mesmos (frame anterior x
-// atual) em vez de depender so de IS_CONTROL_JUST_PRESSED - que nem
-// sempre esta visivel no thread/frame exato do nosso tick.
+// Estado fisico (pressed) de um controle. No PS4 a variante que
+// enxerga os botoes durante o gameplay e a "disabled" (o jogo
+// desabilita os controles frontend nesse momento), entao lemos as
+// duas. Tambem lemos os grupos 0 (gameplay) e 2 (frontend): builds
+// diferentes expoem os controles em grupos diferentes. As bordas de
+// subida sao detectadas por nos mesmos (frame anterior x atual), sem
+// depender so de IS_CONTROL_JUST_PRESSED, que em builds antigos o
+// jogo pode consumir antes do nosso tick.
 bool PressedCtl(int ctrl) {
-    return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl);
+    return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl) ||
+           PAD::IS_CONTROL_PRESSED(2, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(2, ctrl);
+}
+bool JustPressedCtl(int ctrl) {
+    return PAD::IS_DISABLED_CONTROL_JUST_PRESSED(0, ctrl) ||
+           PAD::IS_DISABLED_CONTROL_JUST_PRESSED(2, ctrl);
 }
 bool AnyPressed2(int a, int b) { return PressedCtl(a) || PressedCtl(b); }
 
@@ -110,7 +120,7 @@ Buttons ReadButtons() {
     b.left     = AnyPressed2(kCtrlLeft, kCtrlPadLeft);
     b.right    = AnyPressed2(kCtrlRight, kCtrlPadRight);
     b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
-    b.cancel   = AnyPressed2(kCtrlCancel, kCtrlCircleGameplay);
+    b.cancel   = PressedCtl(kCtrlCancel); // so o O (202); ver nota sobre o ID 79
     b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
     b.l1       = PressedCtl(kCtrlL1);
     b.r1       = PressedCtl(kCtrlR1);
@@ -122,13 +132,19 @@ Buttons g_prev_buttons;
 
 bool RisingEdge(bool now, bool prev) { return now && !prev; }
 
+// Borda de um botao: subida detectada pelo estado OU just-pressed
+// (variante disabled) de qualquer um dos seus IDs.
+bool ButtonEdge(bool now, bool prev, int a, int b) {
+    return (now && !prev) || (a >= 0 && JustPressedCtl(a)) || (b >= 0 && JustPressedCtl(b));
+}
+
 void DisableGameControls() {
     // Desabilita os dois mapeamentos (frontend + script pad/gameplay)
     // para o jogo nao reagir atras do menu.
     const int nav[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
                         kCtrlPadDown, kCtrlPadUp, kCtrlPadLeft, kCtrlPadRight,
                         kCtrlAccept, kCtrlCancel, kCtrlSquare,
-                        kCtrlCrossGameplay, kCtrlCircleGameplay, kCtrlSquareGameplay,
+                        kCtrlCrossGameplay, kCtrlSquareGameplay,
                         kCtrlTouchpad };
     for (int ctrl : nav) {
         PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
@@ -139,7 +155,7 @@ void DisableGameControls() {
         PAD::SET_INPUT_EXCLUSIVE(0, ctrl);
     }
     // Acoes de gameplay: o personagem nao anda/luta atras do menu.
-    const int blocked[] = { 19, 21, 27, 37, 48, 85, 172, 173, 174, 175, 176 };
+    const int blocked[] = { 19, 21, 22, 27, 37, 48, 85, 172, 173, 174, 175, 176, 177 };
     for (int ctrl : blocked) {
         PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
     }
@@ -159,16 +175,16 @@ void HandleInput() {
 
     const Buttons now = ReadButtons();
     const Buttons edge = {
-        RisingEdge(now.up, g_prev_buttons.up),
-        RisingEdge(now.down, g_prev_buttons.down),
-        RisingEdge(now.left, g_prev_buttons.left),
-        RisingEdge(now.right, g_prev_buttons.right),
-        RisingEdge(now.accept, g_prev_buttons.accept),
-        RisingEdge(now.cancel, g_prev_buttons.cancel),
-        RisingEdge(now.square, g_prev_buttons.square),
-        RisingEdge(now.l1, g_prev_buttons.l1),
-        RisingEdge(now.r1, g_prev_buttons.r1),
-        RisingEdge(now.touchpad, g_prev_buttons.touchpad),
+        ButtonEdge(now.up, g_prev_buttons.up, kCtrlUp, kCtrlPadUp),
+        ButtonEdge(now.down, g_prev_buttons.down, kCtrlDown, kCtrlPadDown),
+        ButtonEdge(now.left, g_prev_buttons.left, kCtrlLeft, kCtrlPadLeft),
+        ButtonEdge(now.right, g_prev_buttons.right, kCtrlRight, kCtrlPadRight),
+        ButtonEdge(now.accept, g_prev_buttons.accept, kCtrlAccept, kCtrlCrossGameplay),
+        ButtonEdge(now.cancel, g_prev_buttons.cancel, kCtrlCancel, -1),
+        ButtonEdge(now.square, g_prev_buttons.square, kCtrlSquare, kCtrlSquareGameplay),
+        ButtonEdge(now.l1, g_prev_buttons.l1, kCtrlL1, -1),
+        ButtonEdge(now.r1, g_prev_buttons.r1, kCtrlR1, -1),
+        RisingEdge(now.touchpad, g_prev_buttons.touchpad), // caminho validado em console
     };
     g_prev_buttons = now;
 
@@ -201,28 +217,36 @@ void HandleInput() {
     DisableGameControls();
 
     const bool can_repeat = (g_state.frame_counter - g_state.last_nav_frame) > 8;
+    // Debounce: borda repetida muito perto da ultima acao e ignorada
+    // (protege contra flicker de eixo do analogico e bordas fantasmas,
+    // que faziam opcoes ligarem/desligarem sozinhas).
+    const bool nav_gate_open = (g_state.frame_counter - g_state.last_nav_frame) >= 10;
 
-    if (edge.up || (can_repeat && now.up)) {
+    if ((nav_gate_open && edge.up) || (can_repeat && now.up)) {
         g_state.MoveUp(g_state.option_count); // contagem do frame anterior
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
-    } else if (edge.down || (can_repeat && now.down)) {
+    } else if ((nav_gate_open && edge.down) || (can_repeat && now.down)) {
         g_state.MoveDown(g_state.option_count);
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
     }
 
-    g_pressed_left   = edge.left;
-    g_pressed_right  = edge.right;
-    g_pressed_select = edge.accept;
+    g_pressed_left   = nav_gate_open && edge.left;
+    g_pressed_right  = nav_gate_open && edge.right;
+    g_pressed_select = nav_gate_open && edge.accept;
 
     if (g_pressed_left || g_pressed_right) {
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
     }
-    if (g_pressed_select) PlaySound("SELECT");
+    if (g_pressed_select) {
+        g_state.last_nav_frame = g_state.frame_counter;
+        PlaySound("SELECT");
+    }
 
-    if (edge.cancel) {
+    if (nav_gate_open && edge.cancel) {
+        g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("BACK");
         g_state.GoBack();
     }
