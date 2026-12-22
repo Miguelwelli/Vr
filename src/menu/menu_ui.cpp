@@ -9,7 +9,15 @@ namespace MenuUI {
 
 namespace {
 
-// IDs de controle "frontend" (grupo de menus) do DualShock 4 no RAGE.
+// IDs de controle no PS4 (grupo 0). Dois mapeamentos sao consultados
+// para cada botao, porque nem todo build/thread enxerga os dois:
+//  * "frontend": Up188 Down187 Left189 Right190 X201 O202 Quadrado203
+//    L1 205 R1 206
+//  * "script pad" (botoes fisicos do PS4 expostos aos scripts):
+//    DPad Cima232 Baixo233 Esquerda234 Direita235, Touchpad244
+// E aliases de gameplay do PS4: X=18 (ENTER), O=79, Quadrado=22 (JUMP).
+// (Em console real, o D-Pad so respondia pelo mapeamento script-pad;
+// menus PS4 1.00/1.27 de referencia usam exatamente esses IDs.)
 constexpr int kCtrlDown   = 187;
 constexpr int kCtrlUp     = 188;
 constexpr int kCtrlLeft   = 189;
@@ -19,6 +27,16 @@ constexpr int kCtrlCancel = 202; // O (Circle)
 constexpr int kCtrlSquare = 203; // Quadrado
 constexpr int kCtrlL1     = 205;
 constexpr int kCtrlR1     = 206;
+
+constexpr int kCtrlPadUp    = 232;
+constexpr int kCtrlPadDown  = 233;
+constexpr int kCtrlPadLeft  = 234;
+constexpr int kCtrlPadRight = 235;
+constexpr int kCtrlTouchpad = 244; // botao fisico touchpad do DualShock 4
+
+constexpr int kCtrlCrossGameplay  = 18; // X no mapeamento de gameplay PS4
+constexpr int kCtrlCircleGameplay = 79; // O no mapeamento de gameplay PS4
+constexpr int kCtrlSquareGameplay = 22; // Quadrado (JUMP) no PS4
 
 constexpr float kMenuX      = 0.82f;
 constexpr float kMenuWidth  = 0.24f;
@@ -68,34 +86,60 @@ void PlaySound(const char* name) {
     AUDIO::PLAY_SOUND_FRONTEND(-1, name, "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
 }
 
-// Aceita a variante normal e a "disabled": com as acoes desabilitadas
-// pelo menu (menu aberto), apenas a variante disabled enxerga o input;
-// com o menu fechado acontece o contrario. Aceitar as duas torna a
-// abertura/navegacao robusta nos dois estados.
-bool JustPressed(int ctrl) {
-    return PAD::IS_CONTROL_JUST_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_JUST_PRESSED(0, ctrl);
-}
-bool Pressed(int ctrl) {
+// Estado fisico (pressed) de um controle, nas variantes normal e
+// "disabled": com o menu aberto as acoes sao desabilitadas, entao so a
+// variante disabled enxerga o input; fechado, acontece o contrario.
+// As bordas de subida sao detectadas por nos mesmos (frame anterior x
+// atual) em vez de depender so de IS_CONTROL_JUST_PRESSED - que nem
+// sempre esta visivel no thread/frame exato do nosso tick.
+bool PressedCtl(int ctrl) {
     return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl);
 }
+bool AnyPressed2(int a, int b) { return PressedCtl(a) || PressedCtl(b); }
 
-bool OpenComboPressed() {
-    switch (g_state.keybind_index) {
-        case 1:  return JustPressed(kCtrlRight) && Pressed(kCtrlSquare);   // Direita + Quadrado
-        case 2:  return Pressed(kCtrlR1) && JustPressed(kCtrlSquare);      // R1 + Quadrado
-        default: return Pressed(kCtrlL1) && JustPressed(kCtrlRight);       // L1 + Direita
-    }
+struct Buttons {
+    bool up = false, down = false, left = false, right = false;
+    bool accept = false, cancel = false, square = false;
+    bool l1 = false, r1 = false, touchpad = false;
+};
+
+Buttons ReadButtons() {
+    Buttons b;
+    b.up       = AnyPressed2(kCtrlUp, kCtrlPadUp);
+    b.down     = AnyPressed2(kCtrlDown, kCtrlPadDown);
+    b.left     = AnyPressed2(kCtrlLeft, kCtrlPadLeft);
+    b.right    = AnyPressed2(kCtrlRight, kCtrlPadRight);
+    b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
+    b.cancel   = AnyPressed2(kCtrlCancel, kCtrlCircleGameplay);
+    b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
+    b.l1       = PressedCtl(kCtrlL1);
+    b.r1       = PressedCtl(kCtrlR1);
+    b.touchpad = PressedCtl(kCtrlTouchpad);
+    return b;
 }
 
+Buttons g_prev_buttons;
+
+bool RisingEdge(bool now, bool prev) { return now && !prev; }
+
 void DisableGameControls() {
+    // Desabilita os dois mapeamentos (frontend + script pad/gameplay)
+    // para o jogo nao reagir atras do menu.
+    const int nav[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
+                        kCtrlPadDown, kCtrlPadUp, kCtrlPadLeft, kCtrlPadRight,
+                        kCtrlAccept, kCtrlCancel, kCtrlSquare,
+                        kCtrlCrossGameplay, kCtrlCircleGameplay, kCtrlSquareGameplay,
+                        kCtrlTouchpad };
+    for (int ctrl : nav) {
+        PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
+    }
     const int exclusive[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
                               kCtrlAccept, kCtrlCancel, kCtrlSquare };
     for (int ctrl : exclusive) {
-        PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
         PAD::SET_INPUT_EXCLUSIVE(0, ctrl);
     }
     // Acoes de gameplay: o personagem nao anda/luta atras do menu.
-    const int blocked[] = { 19, 21, 22, 27, 37, 48, 85, 172, 173, 174, 175, 176 };
+    const int blocked[] = { 19, 21, 27, 37, 48, 85, 172, 173, 174, 175, 176 };
     for (int ctrl : blocked) {
         PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
     }
@@ -107,7 +151,40 @@ void HandleInput() {
     g_pressed_left   = false;
     g_pressed_right  = false;
 
-    if (OpenComboPressed()) {
+    // Com o touchpad como tecla de abertura, impede o menu de
+    // interacao do jogo de abrir junto ao apertar o touchpad.
+    if (!g_state.IsOpen() && g_state.keybind_index == 0) {
+        PAD::DISABLE_CONTROL_ACTION(0, kCtrlTouchpad, true);
+    }
+
+    const Buttons now = ReadButtons();
+    const Buttons edge = {
+        RisingEdge(now.up, g_prev_buttons.up),
+        RisingEdge(now.down, g_prev_buttons.down),
+        RisingEdge(now.left, g_prev_buttons.left),
+        RisingEdge(now.right, g_prev_buttons.right),
+        RisingEdge(now.accept, g_prev_buttons.accept),
+        RisingEdge(now.cancel, g_prev_buttons.cancel),
+        RisingEdge(now.square, g_prev_buttons.square),
+        RisingEdge(now.l1, g_prev_buttons.l1),
+        RisingEdge(now.r1, g_prev_buttons.r1),
+        RisingEdge(now.touchpad, g_prev_buttons.touchpad),
+    };
+    g_prev_buttons = now;
+
+    bool combo = false;
+    switch (g_state.keybind_index) {
+        case 1:  combo = now.l1 && edge.right;        // L1 + Direita
+                 break;
+        case 2:  combo = now.right && edge.square;    // segurar Direita + Quadrado
+                 break;
+        case 3:  combo = now.r1 && edge.square;       // R1 + Quadrado
+                 break;
+        default: combo = edge.touchpad;               // Touchpad (padrao)
+                 break;
+    }
+
+    if (combo) {
         if (g_state.IsOpen()) {
             g_state.Close();
             PlaySound("BACK");
@@ -125,19 +202,19 @@ void HandleInput() {
 
     const bool can_repeat = (g_state.frame_counter - g_state.last_nav_frame) > 8;
 
-    if (JustPressed(kCtrlUp) || (can_repeat && Pressed(kCtrlUp))) {
+    if (edge.up || (can_repeat && now.up)) {
         g_state.MoveUp(g_state.option_count); // contagem do frame anterior
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
-    } else if (JustPressed(kCtrlDown) || (can_repeat && Pressed(kCtrlDown))) {
+    } else if (edge.down || (can_repeat && now.down)) {
         g_state.MoveDown(g_state.option_count);
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
     }
 
-    g_pressed_left   = JustPressed(kCtrlLeft);
-    g_pressed_right  = JustPressed(kCtrlRight);
-    g_pressed_select = JustPressed(kCtrlAccept);
+    g_pressed_left   = edge.left;
+    g_pressed_right  = edge.right;
+    g_pressed_select = edge.accept;
 
     if (g_pressed_left || g_pressed_right) {
         g_state.last_nav_frame = g_state.frame_counter;
@@ -145,7 +222,7 @@ void HandleInput() {
     }
     if (g_pressed_select) PlaySound("SELECT");
 
-    if (JustPressed(kCtrlCancel)) {
+    if (edge.cancel) {
         PlaySound("BACK");
         g_state.GoBack();
     }

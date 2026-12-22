@@ -393,10 +393,11 @@ void* InitWorker(void*) {
                   static_cast<unsigned long long>(table),
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(tick_handler)),
                   info.natives_found);
-    Platform::Notify("%s v%s carregado (%s %s)!\nSegure L1 + Direita p/ abrir.",
+    Platform::Notify("%s v%s carregado (%s %s)!\n%s",
                      Config::kPluginName, Config::kPluginVersionStr,
                      proc.title_id[0] ? proc.title_id : "GTA V",
-                     proc.version[0] ? proc.version : Config::kTargetGameVersion);
+                     proc.version[0] ? proc.version : Config::kTargetGameVersion,
+                     Config::kOpenHint);
     return nullptr;
 }
 

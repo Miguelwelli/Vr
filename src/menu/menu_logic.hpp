@@ -34,7 +34,7 @@ struct MenuLogicState {
     int max_visible   = kMaxVisibleDefault;
 
     int theme_index    = 0; // 0..3 (ver menu_ui.cpp)
-    int keybind_index  = 0; // 0 = L1+Direita, 1 = Direita+Quadrado, 2 = R1+Quadrado
+    int keybind_index  = 0; // 0 = Touchpad, 1 = L1+Direita, 2 = Direita+Quadrado, 3 = R1+Quadrado
     int vehicle_cat    = 0;
 
     uint32_t frame_counter = 0;

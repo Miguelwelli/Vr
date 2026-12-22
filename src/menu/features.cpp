@@ -529,9 +529,9 @@ void RenderSettingsMenu() {
     static constexpr const char* kThemes[] = { "GoldHEN Dourado", "Neon Ciano", "Vermelho", "Esmeralda" };
     MenuUI::ListOption("Tema do Menu", kThemes, 4, MenuUI::GetState().theme_index);
 
-    static constexpr const char* kKeybinds[] = { "L1 + Direita", "Direita + Quadrado", "R1 + Quadrado" };
-    MenuUI::ListOption("Tecla para Abrir", kKeybinds, 3, MenuUI::GetState().keybind_index,
-                       "Padrao: segurar L1 e apertar Direita.");
+    static constexpr const char* kKeybinds[] = { "Touchpad", "L1 + Direita", "Direita + Quadrado", "R1 + Quadrado" };
+    MenuUI::ListOption("Tecla para Abrir", kKeybinds, 4, MenuUI::GetState().keybind_index,
+                       "Padrao: apertar o Touchpad.");
 
     MenuUI::Toggle("Sons do Menu", g_settings.menu_sound);
 

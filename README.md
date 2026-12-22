@@ -43,15 +43,15 @@ Veja [Compilando](#compilando) abaixo.
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
 4. Abra o GTA V (versão **01.05**) e entre no **Modo História**.
-5. Devem aparecer as notificações *"GTAV_Menu_105 v1.05.1: plugin carregado.
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.05.2: plugin carregado.
    Procurando tabela de natives..."* e, ao terminar,
-   *"GTAV_Menu_105 v1.05.1 carregado (CUSA00419 01.05)! Segure L1 + Direita p/ abrir."*
-6. **Segure `L1` e aperte `→` (D-Pad)** para abrir/fechar o menu.
+   *"GTAV_Menu_105 v1.05.2 carregado (CUSA00411 01.05)! Aperte o Touchpad p/ abrir o menu."*
+6. **Aperte o Touchpad** do DualShock 4 para abrir/fechar o menu.
 
 ### Controles
 | Ação | Controle |
 |---|---|
-| Abrir / fechar | **L1 + Direita** (mudável em Definições) |
+| Abrir / fechar | **Touchpad** (aperte e solte; mudável em Definições) |
 | Navegar | **Cima / Baixo** (D-Pad) |
 | Confirmar / ligar-desligar | **X** |
 | Ajustar lista | **Esquerda / Direita** |
@@ -151,7 +151,7 @@ e compila o `.prx` a cada push/pull request.
 | Nenhuma notificação ao abrir o GTA | Plugin Loader ligado? `.prx` em `/data/GoldHEN/plugins/`? Seção do `plugins.ini` com o Title ID **exato** da sua cópia? GoldHEN reativado após ligar o PS4? |
 | Notificação "GTA V <versão> detectado (alvo: 01.05)" | A sua cópia está no patch **01.05**. Instale esse patch (e não um posterior) ou este plugin aborta de propósito. |
 | Notificação "não localizei a tabela de natives" | Envie o conteúdo de `/data/GoldHEN/gtav_menu105.log`. As linhas `candidato (...) aceitavel=0/1` mostram o que foi encontrado. |
-| Menu não abre | Você está no Modo História com o mundo carregado? Segure **L1** e aperte **Direita** (não só abaixar o D-Pad). Dá para trocar a combinação em Definições. |
+| Menu não abre | Você está no Modo História com o mundo carregado? Aperte o **Touchpad** uma vez (não segure — aperte e solte). Dá para trocar a tecla em Definições. |
 | Jogo fecha (crash) ao abrir | Desabilite a linha do plugin no `plugins.ini` e reabra o jogo: se parar, mande o log. Nunca jogue online para "testar". |
 | Opção/compra de veículo não funciona | Modelos que não existem na 1.05 são rejeitados com aviso — comportamento esperado. |
 
