@@ -15,8 +15,10 @@ namespace {
 //    L1 205 R1 206 - lidos pela variante "disabled" (o jogo desabilita
 //    os controles frontend durante o gameplay; o menu PS4 de referencia
 //    verificado em console usa exatamente este caminho);
-//  * "script pad": DPad Cima232 Baixo233 Esquerda234 Direita235,
-//    Touchpad244 (confirmado em console: abre o menu);
+//  * Touchpad244 (confirmado em console: abre o menu). Os IDs
+//    script-pad 232-235 NAO sao lidos para navegacao (comportaram-se
+//    como eixos do analogico em console); so sao desabilitados com o
+//    menu aberto para o jogo nao reagir atras dele;
 //  * fallback fisico: Quadrado=22 (JUMP).
 // Leituras por estado (nao so JUST_PRESSED, que o jogo pode consumir
 // antes do nosso tick em builds antigos) com bordas detectadas por nos
@@ -89,21 +91,21 @@ void PlaySound(const char* name) {
     AUDIO::PLAY_SOUND_FRONTEND(-1, name, "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
 }
 
-// Estado fisico (pressed) de um controle. No PS4 a variante que
-// enxerga os botoes durante o gameplay e a "disabled" (o jogo
-// desabilita os controles frontend nesse momento), entao lemos as
-// duas. Tambem lemos os grupos 0 (gameplay) e 2 (frontend): builds
-// diferentes expoem os controles em grupos diferentes. As bordas de
-// subida sao detectadas por nos mesmos (frame anterior x atual), sem
-// depender so de IS_CONTROL_JUST_PRESSED, que em builds antigos o
-// jogo pode consumir antes do nosso tick.
+// Estado fisico (pressed) de um controle, GRUPO 0 apenas. No PS4 a
+// variante que enxerga os botoes durante o gameplay e a "disabled"
+// (o jogo desabilita os controles frontend nesse momento), entao
+// lemos as duas variantes no grupo 0. NAO ler o grupo 2: nele os
+// controles frontend sao derivados dos eixos do analogico (testado
+// em console: empurrar o analogico disparava abrir/fechar e navegacao
+// invertida). As bordas de subida sao detectadas por nos mesmos
+// (frame anterior x atual), sem depender so de
+// IS_CONTROL_JUST_PRESSED, que em builds antigos o jogo pode consumir
+// antes do nosso tick.
 bool PressedCtl(int ctrl) {
-    return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl) ||
-           PAD::IS_CONTROL_PRESSED(2, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(2, ctrl);
+    return PAD::IS_CONTROL_PRESSED(0, ctrl) || PAD::IS_DISABLED_CONTROL_PRESSED(0, ctrl);
 }
 bool JustPressedCtl(int ctrl) {
-    return PAD::IS_DISABLED_CONTROL_JUST_PRESSED(0, ctrl) ||
-           PAD::IS_DISABLED_CONTROL_JUST_PRESSED(2, ctrl);
+    return PAD::IS_DISABLED_CONTROL_JUST_PRESSED(0, ctrl);
 }
 bool AnyPressed2(int a, int b) { return PressedCtl(a) || PressedCtl(b); }
 
@@ -115,10 +117,14 @@ struct Buttons {
 
 Buttons ReadButtons() {
     Buttons b;
-    b.up       = AnyPressed2(kCtrlUp, kCtrlPadUp);
-    b.down     = AnyPressed2(kCtrlDown, kCtrlPadDown);
-    b.left     = AnyPressed2(kCtrlLeft, kCtrlPadLeft);
-    b.right    = AnyPressed2(kCtrlRight, kCtrlPadRight);
+    // Direcoes SOMENTE pelos IDs frontend (187-190): sao os que os
+    // botoes do D-Pad disparam no grupo 0. Os IDs script-pad 232-235
+    // nao sao lidos - em console eles se comportaram como eixos do
+    // analogico (navegacao invertida/fantasma).
+    b.up       = PressedCtl(kCtrlUp);
+    b.down     = PressedCtl(kCtrlDown);
+    b.left     = PressedCtl(kCtrlLeft);
+    b.right    = PressedCtl(kCtrlRight);
     b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
     b.cancel   = PressedCtl(kCtrlCancel); // so o O (202); ver nota sobre o ID 79
     b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
@@ -167,18 +173,18 @@ void HandleInput() {
     g_pressed_left   = false;
     g_pressed_right  = false;
 
-    // Com o touchpad como tecla de abertura, impede o menu de
-    // interacao do jogo de abrir junto ao apertar o touchpad.
-    if (!g_state.IsOpen() && g_state.keybind_index == 0) {
+    // O touchpad e sempre uma das teclas de abertura: impede o menu
+    // de interacao do jogo de abrir junto ao apertar o touchpad.
+    if (!g_state.IsOpen()) {
         PAD::DISABLE_CONTROL_ACTION(0, kCtrlTouchpad, true);
     }
 
     const Buttons now = ReadButtons();
     const Buttons edge = {
-        ButtonEdge(now.up, g_prev_buttons.up, kCtrlUp, kCtrlPadUp),
-        ButtonEdge(now.down, g_prev_buttons.down, kCtrlDown, kCtrlPadDown),
-        ButtonEdge(now.left, g_prev_buttons.left, kCtrlLeft, kCtrlPadLeft),
-        ButtonEdge(now.right, g_prev_buttons.right, kCtrlRight, kCtrlPadRight),
+        ButtonEdge(now.up, g_prev_buttons.up, kCtrlUp, -1),
+        ButtonEdge(now.down, g_prev_buttons.down, kCtrlDown, -1),
+        ButtonEdge(now.left, g_prev_buttons.left, kCtrlLeft, -1),
+        ButtonEdge(now.right, g_prev_buttons.right, kCtrlRight, -1),
         ButtonEdge(now.accept, g_prev_buttons.accept, kCtrlAccept, kCtrlCrossGameplay),
         ButtonEdge(now.cancel, g_prev_buttons.cancel, kCtrlCancel, -1),
         ButtonEdge(now.square, g_prev_buttons.square, kCtrlSquare, kCtrlSquareGameplay),
@@ -188,16 +194,15 @@ void HandleInput() {
     };
     g_prev_buttons = now;
 
-    bool combo = false;
+    // Abertura: Touchpad OU L1+Direita, sempre. A opcao em
+    // Definicoes escolhe um atalho extra (2/3) ou nenhum (0/1).
+    bool combo = edge.touchpad || (now.l1 && edge.right);
     switch (g_state.keybind_index) {
-        case 1:  combo = now.l1 && edge.right;        // L1 + Direita
+        case 2:  combo = combo || (now.right && edge.square); // segurar Direita + Quadrado
                  break;
-        case 2:  combo = now.right && edge.square;    // segurar Direita + Quadrado
+        case 3:  combo = combo || (now.r1 && edge.square);    // R1 + Quadrado
                  break;
-        case 3:  combo = now.r1 && edge.square;       // R1 + Quadrado
-                 break;
-        default: combo = edge.touchpad;               // Touchpad (padrao)
-                 break;
+        default: break;
     }
 
     if (combo) {
@@ -245,7 +250,9 @@ void HandleInput() {
         PlaySound("SELECT");
     }
 
-    if (nav_gate_open && edge.cancel) {
+    // Voltar NAO passa pelo debounce: O precisa responder na hora,
+    // logo apos abrir o menu ou confirmar uma opcao.
+    if (edge.cancel) {
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("BACK");
         g_state.GoBack();

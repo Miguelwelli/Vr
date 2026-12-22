@@ -531,7 +531,7 @@ void RenderSettingsMenu() {
 
     static constexpr const char* kKeybinds[] = { "Touchpad", "L1 + Direita", "Direita + Quadrado", "R1 + Quadrado" };
     MenuUI::ListOption("Tecla para Abrir", kKeybinds, 4, MenuUI::GetState().keybind_index,
-                       "Padrao: apertar o Touchpad.");
+                       "Touchpad e L1+Direita sempre abrem; aqui vai o atalho extra.");
 
     MenuUI::Toggle("Sons do Menu", g_settings.menu_sound);
 

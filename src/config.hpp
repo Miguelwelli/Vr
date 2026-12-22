@@ -23,8 +23,8 @@ namespace Config {
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
 inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 1.05 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010503u; // 1.05.03 no formato GoldHEN
-inline constexpr const char* kPluginVersionStr = "1.05.3";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010504u; // 1.05.04 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.05.4";
 
 // Texto curto exibido na notificacao de carregamento.
 inline constexpr const char* kOpenHint = "Aperte o Touchpad p/ abrir o menu.";
