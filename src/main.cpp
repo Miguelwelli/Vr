@@ -31,7 +31,7 @@
 #define PLUGIN_NAME "vr_menu"
 #define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00/1.05 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010204 // 1.2.4
+#define PLUGIN_VERSION_HEX 0x00010205 // 1.2.5
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -136,12 +136,15 @@ void GameTickHook(Invoker::NativeCallContext* ctx) {
     s_lastFrame = frame;
 
     MenuUi::Tick();
+    static bool s_firstTickDone = false;
+    if (!s_firstTickDone) { s_firstTickDone = true; LogText("tick: first menu tick returned OK"); }
     __atomic_store_n(&g_tickBusy, 0, __ATOMIC_RELEASE);
 }
 
 bool InstallHook(Invoker::Handler tickHandler) {
     // Primary method: GoldHEN detour on the native handler function.
     Detour_Construct(&g_tickDetour, DetourMode_x64);
+    LogFmt("hook: detouring handler at %p", reinterpret_cast<void*>(tickHandler));
     void* stub = Detour_DetourFunction(&g_tickDetour,
                                        reinterpret_cast<uint64_t>(tickHandler),
                                        reinterpret_cast<void*>(&GameTickHook));
@@ -150,6 +153,7 @@ bool InstallHook(Invoker::Handler tickHandler) {
         g_origTickHandler = reinterpret_cast<Invoker::Handler>(stub);
         g_hookInstalled = true;
         g_hookIsSwap = false;
+        LogText("hook: installed via detour");
         std::printf("[%s] tick hook installed via detour at %p\n",
                     PLUGIN_NAME, reinterpret_cast<void*>(tickHandler));
         return true;
@@ -177,6 +181,7 @@ bool InstallHook(Invoker::Handler tickHandler) {
     }
     g_hookInstalled = true;
     g_hookIsSwap = true;
+    LogText("hook: installed via table swap");
     std::printf("[%s] tick hook installed via table swap\n", PLUGIN_NAME);
     return true;
 }
@@ -254,8 +259,8 @@ bool IsTargetTitle(const char* titleId) {
 extern "C" __attribute__((visibility("default")))
 int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
-    NotifyText("VR Menu v1.2.4: plugin_load chamado!");
     LogText("plugin_load: entered");
+    NotifyText("VR Menu v1.2.5: plugin_load chamado!");
     std::printf("[GoldHEN] %s <%s\\Ver.0x%08x> %s\n", g_pluginName, PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
     std::printf("[GoldHEN] Plugin Author(s): %s\n", PLUGIN_AUTH);

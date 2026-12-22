@@ -264,7 +264,14 @@ inline uint64_t ScanForTable() {
         if (!(segs[s].flags & 2)) continue; // PF_W: so segmentos gravaveis
         const uint64_t begin = segs[s].begin;
         const uint64_t end = segs[s].end;
+        if (end <= begin || end - begin > 0x20000000ULL) continue;
         for (uint64_t cand = begin; cand + 256 * 8 <= end; cand += 8) {
+            // Nunca ler pagina nao mapeada: segmento mal calculado em
+            // outra build nao pode derrubar o jogo (CE-34878-0).
+            if ((cand & 0xFFFULL) == 0 && !IsMappedReadable(cand)) {
+                cand += 0x1000ULL - 8; // proxima pagina (loop soma 8)
+                continue;
+            }
             Registration** buckets = reinterpret_cast<Registration**>(cand);
             Registration* node = buckets[bucket];
             const uint64_t na = reinterpret_cast<uint64_t>(node);
@@ -350,7 +357,12 @@ inline uint64_t ScanStructural() {
         if (!(segs[s].flags & 2)) continue; // PF_W
         const uint64_t begin = segs[s].begin;
         const uint64_t end = segs[s].end;
+        if (end <= begin || end - begin > 0x20000000ULL) continue;
         for (uint64_t cand = begin; cand + 256 * 8 <= end; cand += 8) {
+            if ((cand & 0xFFFULL) == 0 && !IsMappedReadable(cand)) {
+                cand += 0x1000ULL - 8; // proxima pagina (loop soma 8)
+                continue;
+            }
             Registration** buckets = reinterpret_cast<Registration**>(cand);
             Registration* node = buckets[0];
             const uint64_t na = reinterpret_cast<uint64_t>(node);
