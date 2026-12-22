@@ -1,10 +1,12 @@
 ; GTAV Menu 1.05 - exemplo de /data/GoldHEN/plugins.ini
-; Copie o .prx para /data/GoldHEN/plugins/ e ajuste a secao para o
-; Title ID da SUA copia do GTA V (CUSA00411 = EU, CUSA00419 = US).
+; Copie o .prx para /data/GoldHEN/plugins/ e cole o conteudo abaixo.
+; Nao precisa saber a regiao: as duas secoes juntas cobrem as copias
+; europeia (CUSA00411) e americana (CUSA00419). O GoldHEN carrega o
+; plugin usando a secao que bate com o Title ID do jogo aberto -
+; as linhas das duas secoes podem ficar juntas sem problema.
+
+[CUSA00411]
+/data/GoldHEN/plugins/gtav_menu105.prx
 
 [CUSA00419]
 /data/GoldHEN/plugins/gtav_menu105.prx
-
-; Se a sua copia for europeia, use CUSA00411 em vez de CUSA00419:
-; [CUSA00411]
-; /data/GoldHEN/plugins/gtav_menu105.prx
