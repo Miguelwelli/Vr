@@ -117,6 +117,9 @@ public:
     static bool          IsReady();
     static uintptr_t     TableAddress();
     static NativeHandlerFn GetHandler(uint64_t hash);
+    // Versao do jogo detectada (105, 137 ou 0): habilita a traducao
+    // de hashes day-1 -> atuais via crossmap da build (so' 1.37+).
+    static void SetDetectedVersion(int version100x);
 
     template <typename R, typename... Args>
     static R Invoke(uint64_t hash, Args... args) {
@@ -150,6 +153,8 @@ private:
     static uint64_t          g_cacheHashes[kCacheSize];
     static NativeHandlerFn   g_cacheHandlers[kCacheSize];
     static int               g_cacheCount;
+    static int               g_version100x; // 105, 137 ou 0 (desconhecida)
+    static uint64_t TranslateHash(uint64_t hash);
 };
 
 // Jenkins one-at-a-time (joaat) - hash de strings como modelos/armas.

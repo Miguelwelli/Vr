@@ -1,4 +1,5 @@
 #include "natives/invoker.hpp"
+#include "natives/crossmap137.hpp"
 
 namespace Natives {
 
@@ -9,6 +10,7 @@ const MemoryAccess*  Invoker::g_mem = nullptr;
 uint64_t             Invoker::g_cacheHashes[Invoker::kCacheSize]{};
 NativeHandlerFn      Invoker::g_cacheHandlers[Invoker::kCacheSize]{};
 int                    Invoker::g_cacheCount = 0;
+int                    Invoker::g_version100x = 0;
 
 bool Invoker::Initialize(uintptr_t table_addr, const RangeSet& ranges) {
     g_ranges = ranges;
@@ -28,8 +30,20 @@ bool Invoker::IsReady() { return g_table != 0; }
 
 uintptr_t Invoker::TableAddress() { return g_table; }
 
+void Invoker::SetDetectedVersion(int version100x) { g_version100x = version100x; }
+
+uint64_t Invoker::TranslateHash(uint64_t hash) {
+    // 01.05 (e versao desconhecida): hashes day-1 direto na tabela.
+    // 01.37: traduz via crossmap da build (pode estar vazio ate um
+    // dump 1.37 ser confirmado - nesse caso vira identidade e a
+    // validacao de hashes criticos decide se a build serve).
+    if (g_version100x == 137) return Crossmap137Translate(hash);
+    return hash;
+}
+
 NativeHandlerFn Invoker::GetHandler(uint64_t hash) {
     if (g_table == 0 || hash == 0 || g_mem == nullptr) return nullptr;
+    hash = TranslateHash(hash);
 
     for (int i = 0; i < g_cacheCount; ++i) {
         if (g_cacheHashes[i] == hash) return g_cacheHandlers[i];

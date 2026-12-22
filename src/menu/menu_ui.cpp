@@ -12,11 +12,11 @@ namespace MenuUI {
 namespace {
 
 // IDs de controle no PS4 (grupo 0), mapeamento auditado em console:
-//  * Direcoes do D-Pad: IDs script-pad Cima232 Baixo233 Esquerda234
-//    Direita235. Os frontend 187-190 NAO sao usados para navegacao:
-//    nesta build eles sao derivados dos eixos do analogico (testado
-//    em console: navegacao invertida/fantasma), entao ficam so na
-//    sonda de diagnostico como conferencia;
+//  * Direcoes do D-Pad: script-pad 232-235 E frontend 187-190 (OR).
+//    Na 01.05 o D-Pad dispara script-pad e os frontend derivam dos
+//    eixos; em builds novas (1.37+, padrao dos menus verificados em
+//    console) e' o contrario. Ler os dois + debounce/travas cobre os
+//    dois mundos;
 //  * X201 O202 Quadrado203 L1 205 R1 206 e Touchpad244: IDs de acao
 //    lidos no grupo 0 (X/Touchpad/L1+Direita provados em console);
 //  * fallback fisico: Quadrado=22 (JUMP).
@@ -125,15 +125,12 @@ struct Buttons {
 
 Buttons ReadButtons() {
     Buttons b;
-    // Direcoes pelos IDs script-pad (232-235): nesta build 1.05 o
-    // D-Pad fisico do grupo 0 dispara ESTES ids. Os frontend 187-190
-    // sao derivados dos eixos do analogico (navegacao invertida/
-    // fantasma em console) e ficam fora da navegacao; seguem sendo
-    // sondados pelo diagnostico para conferencia em tela/log.
-    b.up       = PressedCtl(kCtrlPadUp);
-    b.down     = PressedCtl(kCtrlPadDown);
-    b.left     = PressedCtl(kCtrlPadLeft);
-    b.right    = PressedCtl(kCtrlPadRight);
+    // Direcoes: script-pad (232-235) OU frontend (187-190) - ver a
+    // nota de mapeamento no topo do arquivo (01.05 vs 1.37+).
+    b.up       = AnyPressed2(kCtrlPadUp, kCtrlUp);
+    b.down     = AnyPressed2(kCtrlPadDown, kCtrlDown);
+    b.left     = AnyPressed2(kCtrlPadLeft, kCtrlLeft);
+    b.right    = AnyPressed2(kCtrlPadRight, kCtrlRight);
     b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
     b.cancel   = PressedCtl(kCtrlCancel); // so o O (202); ver nota sobre o ID 79
     b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
@@ -330,10 +327,10 @@ void HandleInput() {
     g_last_axes = axes;
     const StickEdges stick = UpdateStickEdges(axes);
     const Buttons edge = {
-        ButtonEdge(now.up, g_prev_buttons.up, kCtrlPadUp, -1),
-        ButtonEdge(now.down, g_prev_buttons.down, kCtrlPadDown, -1),
-        ButtonEdge(now.left, g_prev_buttons.left, kCtrlPadLeft, -1),
-        ButtonEdge(now.right, g_prev_buttons.right, kCtrlPadRight, -1),
+        ButtonEdge(now.up, g_prev_buttons.up, kCtrlPadUp, kCtrlUp),
+        ButtonEdge(now.down, g_prev_buttons.down, kCtrlPadDown, kCtrlDown),
+        ButtonEdge(now.left, g_prev_buttons.left, kCtrlPadLeft, kCtrlLeft),
+        ButtonEdge(now.right, g_prev_buttons.right, kCtrlPadRight, kCtrlRight),
         ButtonEdge(now.accept, g_prev_buttons.accept, kCtrlAccept, kCtrlCrossGameplay),
         ButtonEdge(now.cancel, g_prev_buttons.cancel, kCtrlCancel, -1),
         ButtonEdge(now.square, g_prev_buttons.square, kCtrlSquare, kCtrlSquareGameplay),

@@ -134,13 +134,28 @@ bool IsTargetTitle(const char* title_id) {
 }
 
 // "01.05" e "1.05" sao a mesma versao: compara ignorando um zero inicial.
-bool VersionMatches(const char* version) {
-    if (!version || !*version) return true; // desconhecida: validacao da tabela decide
+bool VersionMatchesOne(const char* version, const char* target) {
     const char* v = version;
-    const char* t = Config::kTargetGameVersion;
+    const char* t = target;
     if (*v == '0') ++v;
     if (*t == '0') ++t;
     return std::strcmp(v, t) == 0;
+}
+
+bool VersionMatches(const char* version) {
+    if (!version || !*version) return true; // desconhecida: validacao da tabela decide
+    for (const char* target : Config::kTargetGameVersions) {
+        if (VersionMatchesOne(version, target)) return true;
+    }
+    return false;
+}
+
+// 105 / 137 / 0 conforme a string de versao detectada (pro crossmap).
+int ParseVersion100x(const char* version) {
+    if (!version || !*version) return 0;
+    if (std::strstr(version, "01.37") || std::strstr(version, "1.37")) return 137;
+    if (std::strstr(version, "01.05") || std::strstr(version, "1.05")) return 105;
+    return 0;
 }
 
 bool ContainsInNonExecutableRange(const RangeSet& ranges, uintptr_t addr, size_t len) {
@@ -193,6 +208,36 @@ int CountResolvedNatives(uintptr_t table, const MemoryAccess& mem) {
     return found;
 }
 
+// Diagnostico de build com hashes randomizados (crossmap pendente):
+// tabela estruturalmente valida, mas hashes criticos day-1 ausentes.
+bool g_saw_salted_candidate = false;
+
+void LogSaltedSample(uintptr_t table, const MemoryAccess& mem) {
+    static bool logged = false;
+    if (logged) return;
+    logged = true;
+    Platform::Log("build com hashes nao-day-1? amostra da tabela:");
+    int shown = 0;
+    for (int b = 0; b < 256 && shown < 16; ++b) {
+        uintptr_t node_addr = reinterpret_cast<const uintptr_t*>(table)[b];
+        while (node_addr != 0 && shown < 16) {
+            if (!mem.CanRead(node_addr, sizeof(ScrNativeRegistration))) break;
+            const ScrNativeRegistration* node =
+                reinterpret_cast<const ScrNativeRegistration*>(node_addr);
+            for (int i = 0; i < 7 && shown < 16; ++i) {
+                if (node->hashes[i] != 0) {
+                    Platform::Log("  bucket %d hash[%d]=0x%llX handler=0x%llX", b, i,
+                                  static_cast<unsigned long long>(node->hashes[i]),
+                                  static_cast<unsigned long long>(
+                                      reinterpret_cast<uintptr_t>(node->handlers[i])));
+                    ++shown;
+                }
+            }
+            node_addr = node->next_registration;
+        }
+    }
+}
+
 bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* origin) {
     if (table == 0 || !mem.CanRead(table, sizeof(uintptr_t) * 256)) {
         Platform::Log("candidato (%s) 0x%llX nao-legivel - ignorado",
@@ -205,7 +250,12 @@ bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* ori
                   stats.buckets_non_null, stats.valid_nodes, stats.invalid_nodes,
                   stats.valid_entries, stats.Acceptable() ? 1 : 0);
     if (!stats.Acceptable()) return false;
-    return TableHasCriticalNatives(table, mem);
+    if (!TableHasCriticalNatives(table, mem)) {
+        g_saw_salted_candidate = true;
+        LogSaltedSample(table, mem);
+        return false;
+    }
+    return true;
 }
 
 uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
@@ -336,12 +386,16 @@ void* InitWorker(void*) {
         return nullptr;
     }
     if (proc.ok && !VersionMatches(proc.version)) {
-        Platform::Log("versao %s diferente da alvo %s - encerrando sem hook",
-                      proc.version, Config::kTargetGameVersion);
-        Platform::Notify("%s: GTA V %s detectado (alvo: %s).\nInstale o patch 01.05.",
-                         Config::kPluginName, proc.version, Config::kTargetGameVersion);
-        return nullptr;
+        // Fora das versoes testadas: tenta mesmo assim - a varredura e
+        // a validacao completa de hashes (com crossmap por versao)
+        // decidem se esta build serve, sem instalar nada as cegas.
+        Platform::Log("versao %s nao consta nas testadas (01.05/01.37) - tentando; validacao decide",
+                      proc.version);
     }
+
+    const int version100x = proc.ok ? ParseVersion100x(proc.version) : 0;
+    Natives::Invoker::SetDetectedVersion(version100x);
+    Platform::Log("versao do jogo: %s (100x=%d)", proc.version, version100x);
 
     const MemoryAccess* mem = Platform::GetQueryMemoryAccess(ranges);
 
@@ -354,8 +408,14 @@ void* InitWorker(void*) {
         Platform::SleepMs(Config::kRetryDelayMs);
     }
     if (table == 0) {
-        Platform::Notify("%s: nao localizei a tabela de natives.\nVeja gtav_menu105.log no GoldHEN.",
-                         Config::kPluginName);
+        if (g_saw_salted_candidate) {
+            Platform::Log("tabela valida, hashes nao-day-1: crossmap desta build necessario");
+            Platform::Notify("%s: tabela encontrada, mas os hashes desta versao\nnao sao reconhecidos ainda. Veja gtav_menu105.log.",
+                             Config::kPluginName);
+        } else {
+            Platform::Notify("%s: nao localizei a tabela de natives.\nVeja gtav_menu105.log no GoldHEN.",
+                             Config::kPluginName);
+        }
         return nullptr;
     }
 
@@ -396,7 +456,7 @@ void* InitWorker(void*) {
     Platform::Notify("%s v%s carregado (%s %s) [%s]!\n%s",
                      Config::kPluginName, Config::kPluginVersionStr,
                      proc.title_id[0] ? proc.title_id : "GTA V",
-                     proc.version[0] ? proc.version : Config::kTargetGameVersion,
+                     proc.version[0] ? proc.version : "01.05/01.37",
                      Config::kBuildTag, Config::kOpenHint);
     return nullptr;
 }

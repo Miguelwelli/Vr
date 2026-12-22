@@ -8,7 +8,7 @@
 // Alvo:
 //   * PS4 desbloqueado com GoldHEN em firmware 13.52
 //     (GoldHEN 2.4b18.11+; ver README - secao "Pesquisa")
-//   * Grand Theft Auto V app-version 01.05
+//   * Grand Theft Auto V app-versions 01.05 e 01.37
 //     CUSA00411 (EU) / CUSA00419 (US) / CUSA00880 (JP)
 //
 // Estrategia NAO usar offsets absolutos fixos do eboot (variam por regiao):
@@ -21,20 +21,23 @@
 namespace Config {
 
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
-inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 1.05 (Story Mode, offline)";
+inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 01.05/01.37 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010508u; // 1.05.08 no formato GoldHEN
-inline constexpr const char* kPluginVersionStr = "1.05.8";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010600u; // 1.06.00 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.06.0";
 // Tag unica desta build: aparece em TODA notificacao de carregamento
 // e no diagnostico de tela. Se essa tag nao aparecer, o .prx testado
 // e' antigo (copia duplicada ou nao substituida).
-inline constexpr const char* kBuildTag = "audit8";
+inline constexpr const char* kBuildTag = "g137";
 
 // Texto curto exibido na notificacao de carregamento.
 inline constexpr const char* kOpenHint = "Aperte o Touchpad p/ abrir o menu.";
 
-// App-version aceita do GTA V (string de proc_info.version). Vazia = qualquer.
-inline constexpr const char* kTargetGameVersion = "01.05";
+// App-versions aceitas do GTA V (string de proc_info.version).
+// 01.05 usa hashes day-1; a 01.37 pode usar hashes randomizados por
+// build (crossmap em natives/crossmap137.hpp). Titulos aceitos com
+// outra versao tambem sao tentados - a validacao da tabela decide.
+inline constexpr const char* kTargetGameVersions[] = { "01.05", "01.37" };
 
 // Title IDs aceitos (comparacao de prefixo de 9 chars).
 inline constexpr const char* kTargetTitles[] = {
