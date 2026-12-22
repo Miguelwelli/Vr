@@ -156,24 +156,30 @@ bool ButtonEdge(bool now, bool prev, int a, int b) {
 float AbsF(float v) { return v < 0.0f ? -v : v; }
 
 // ---- Eixos do analogico (195/196 frontend, 218/219 script left) ----
-// GET_CONTROL_NORMAL_VALUE devolve 0..1 com o centro em 0.5; aqui
-// convertemos para -1..1 (negativo = cima/esquerda). A navegacao por
-// analogico e' intencional e com histerese (engage >0.55, libera
-// <0.25), para nao vazar para o toggle nem piscar na zona morta.
+// GET_CONTROL_VALUE devolve o eixo assinado (-1..1, centro 0) e eixo
+// morto/sem handler devolve 0.0 = neutro (falha segura). NAO usar
+// GET_CONTROL_NORMAL_VALUE aqui: nela eixo morto vale 0.0 e a
+// conversao x2-1 vira "totalmente pra cima" travado (bug da v1.05.5:
+// menu rolando sozinho sem parar). A navegacao por analogico e'
+// intencional e com histerese (engage >0.55, libera <0.25), para nao
+// vazar para o toggle nem piscar na zona morta.
 struct Axes {
     float fx = 0, fy = 0, lx = 0, ly = 0;
 };
 
-float AxisSigned(int ctrl) {
-    return PAD::GET_CONTROL_NORMAL_VALUE(0, ctrl) * 2.0f - 1.0f;
+float AxisValue(int ctrl) {
+    const float v = PAD::GET_CONTROL_VALUE(0, ctrl);
+    // Clamp de sanidade: NaN ou valor absurdo (leitura inesperada)
+    // vira neutro - nunca defensor fantasma travado.
+    return (v >= -1.5f && v <= 1.5f) ? v : 0.0f;
 }
 
 Axes ReadAxes() {
     Axes a;
-    a.fx = AxisSigned(kAxisFrontendX);
-    a.fy = AxisSigned(kAxisFrontendY);
-    a.lx = AxisSigned(kAxisLeftX);
-    a.ly = AxisSigned(kAxisLeftY);
+    a.fx = AxisValue(kAxisFrontendX);
+    a.fy = AxisValue(kAxisFrontendY);
+    a.lx = AxisValue(kAxisLeftX);
+    a.ly = AxisValue(kAxisLeftY);
     return a;
 }
 
@@ -244,8 +250,9 @@ void ProbeSample(const Axes& a) {
             }
         }
     }
-    if ((AbsF(a.fx) > 0.4f || AbsF(a.fy) > 0.4f || AbsF(a.lx) > 0.4f || AbsF(a.ly) > 0.4f) &&
-        f - g_probe_ax_frame >= 15) {
+    const bool ax_hot = AbsF(a.fx) > 0.4f || AbsF(a.fy) > 0.4f ||
+                        AbsF(a.lx) > 0.4f || AbsF(a.ly) > 0.4f;
+    if ((ax_hot && f - g_probe_ax_frame >= 15) || f - g_probe_ax_frame >= 120) {
         Platform::Log("probe-ax f=%llu fx=%.2f fy=%.2f lx=%.2f ly=%.2f open=%d",
                       (unsigned long long)f, (double)a.fx, (double)a.fy,
                       (double)a.lx, (double)a.ly, open);
