@@ -2,6 +2,10 @@ name: Build GTAV Menu 1.05 (.prx)
 
 on:
   push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
     paths-ignore:
       - "**/*.md"
   pull_request:
