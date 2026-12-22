@@ -223,9 +223,14 @@ uint32_t g_probe_lines = 0;
 uint32_t g_probe_ax_frame = 0;
 // Espelho das ultimas transicoes para o diagnostico NA TELA (o usuario
 // le os numeros direto da tela, sem precisar extrair o arquivo de log).
-char g_probe_ring[8][64]{};
+char g_probe_ring[12][72]{};
 int  g_probe_ring_next = 0;
 Axes g_last_axes{};
+
+// Protecao do toggle (v1.05.8): confirmacao de pressao do touchpad e
+// cooldown entre abre/fecha, contra vazamento de borda do analogico.
+uint32_t g_last_toggle_frame = 0;
+int      g_touchpad_hold = 0;
 
 bool ProbePressed(int grp, int var, int id) {
     return var ? PAD::IS_DISABLED_CONTROL_PRESSED(grp, id)
@@ -250,12 +255,16 @@ void ProbeSample(const Axes& a) {
                                   now ? 1 : 0, open, (double)a.fx, (double)a.fy);
                     c.last_frame = f;
                     ++g_probe_lines;
-                    std::snprintf(g_probe_ring[g_probe_ring_next],
-                                  sizeof(g_probe_ring[g_probe_ring_next]),
-                                  "f%u id%d g%d %s->%d %s", f, id, grp,
-                                  var ? "dis" : "nor", now ? 1 : 0,
-                                  open ? "OPEN" : "closed");
-                    g_probe_ring_next = (g_probe_ring_next + 1) % 8;
+                    // Tela: so presses e so a celula g0/dis (as 4
+                    // celulas espelham o mesmo estado; releases e
+                    // duplicatas so poluem a leitura da foto).
+                    if (now && grp == 0 && var == 1) {
+                        std::snprintf(g_probe_ring[g_probe_ring_next],
+                                      sizeof(g_probe_ring[g_probe_ring_next]),
+                                      "f%u id%d g0 dis->1 %s", f, id,
+                                      open ? "OPEN" : "closed");
+                        g_probe_ring_next = (g_probe_ring_next + 1) % 12;
+                    }
                 }
                 c.prev = now;
             }
@@ -273,18 +282,19 @@ void ProbeSample(const Axes& a) {
 }
 
 void DisableGameControls() {
-    // Desabilita os dois mapeamentos (frontend + script pad/gameplay)
-    // para o jogo nao reagir atras do menu.
-    const int nav[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
-                        kCtrlPadDown, kCtrlPadUp, kCtrlPadLeft, kCtrlPadRight,
-                        kCtrlAccept, kCtrlCancel, kCtrlSquare,
-                        kCtrlCrossGameplay, kCtrlSquareGameplay,
-                        kCtrlTouchpad };
+    // IMPORTANTE (audit v1.05.8): NAO desabilitamos os botoes que
+    // lemos (232-235, 201, 202, 203, 18): nesta build, desabilitar um
+    // controle pode envenenar a leitura do estado na tick seguinte
+    // (sintoma em console: o menu abre mas nenhum botao responde).
+    // Desabilitamos so o que nao lemos: direcionais frontend 187-190
+    // (o jogo tambem os desabilita no gameplay) e o touchpad (suprime
+    // o menu de interacao). O jogo pode reagir a X/D-Pad atras do
+    // menu - aceitavel; o menu le o estado normalmente.
+    const int nav[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight, kCtrlTouchpad };
     for (int ctrl : nav) {
         PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
     }
-    const int exclusive[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight,
-                              kCtrlAccept, kCtrlCancel, kCtrlSquare };
+    const int exclusive[] = { kCtrlDown, kCtrlUp, kCtrlLeft, kCtrlRight };
     for (int ctrl : exclusive) {
         PAD::SET_INPUT_EXCLUSIVE(0, ctrl);
     }
@@ -333,13 +343,23 @@ void HandleInput() {
     };
     g_prev_buttons = now;
 
-    // Abertura: Touchpad OU L1+Direita, sempre. A opcao em
-    // Definicoes escolhe um atalho extra (2/3) ou nenhum (0/1).
-    bool combo = edge.touchpad || (now.l1 && edge.right);
+    // Abertura: Touchpad OU L1+Direita, sempre; Definicoes escolhe
+    // um atalho extra (2/3). Protecoes contra vazamento do analogico
+    // (foto de console v1.05.7: Square+Touchpad acendendo ao empurrar
+    // o analogico):
+    //  - touchpad so conta ao completar 3 frames pressionado
+    //    (spike curto nao abre/fecha);
+    //  - cooldown de 25 frames entre toggles (vibracao nao vira strobe).
+    g_touchpad_hold = now.touchpad ? g_touchpad_hold + 1 : 0;
+    const bool touchpad_fire = (g_touchpad_hold == 3);
+    const bool toggle_cd_ok =
+        (g_state.frame_counter - g_last_toggle_frame) >= 25;
+
+    bool combo = toggle_cd_ok && (touchpad_fire || (now.l1 && edge.right));
     switch (g_state.keybind_index) {
-        case 2:  combo = combo || (now.right && edge.square); // segurar Direita + Quadrado
+        case 2:  combo = combo || (toggle_cd_ok && now.right && edge.square); // segurar Direita + Quadrado
                  break;
-        case 3:  combo = combo || (now.r1 && edge.square);    // R1 + Quadrado
+        case 3:  combo = combo || (toggle_cd_ok && now.r1 && edge.square);    // R1 + Quadrado
                  break;
         default: break;
     }
@@ -352,6 +372,7 @@ void HandleInput() {
             g_state.OpenRoot();
             PlaySound("YES");
         }
+        g_last_toggle_frame = g_state.frame_counter;
         g_state.last_nav_frame = g_state.frame_counter;
         return;
     }
@@ -559,8 +580,8 @@ void DrawProbeOverlay() {
     if (!Features::GetSettings().probe_overlay) return;
     const float x = 0.015f;
     const float w = 0.34f;
-    const float line_h = 0.020f;
-    const int lines = 8;
+    const float line_h = 0.018f;
+    const int lines = 12;
     const float y0 = 0.02f;
     const float h = line_h * (lines + 2);
     DrawRect(x + w * 0.5f, y0 + h * 0.5f, w, h, Color{8, 8, 10, 200});
