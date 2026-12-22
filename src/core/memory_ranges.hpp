@@ -56,3 +56,39 @@ struct RangeSet {
         return nullptr;
     }
 };
+
+// ---------------------------------------------------------------------------
+// Abstracao de "posso ler/escrever/executar neste endereco sem crashar?".
+//
+// Essencial no PS4: os nos da scrNativeRegistrationTable do GTA V ficam
+// no HEAP do jogo (fora dos segmentos do eboot), entao conferir apenas
+// os intervalos do modulo rejeitaria a tabela real. No console, a
+// implementacao (Platform) usa sceKernelQueryMemoryProtection para
+// confirmar o mapeamento antes de qualquer dereferencia; em testes de
+// host, RangeMemoryAccess confere contra buffers sinteticos.
+// ---------------------------------------------------------------------------
+class MemoryAccess {
+public:
+    virtual ~MemoryAccess() = default;
+    virtual bool CanRead(uintptr_t addr, size_t len) const = 0;
+    virtual bool CanWrite(uintptr_t addr, size_t len) const { return CanRead(addr, len); }
+    virtual bool CanExecute(uintptr_t addr) const = 0;
+};
+
+class RangeMemoryAccess final : public MemoryAccess {
+public:
+    RangeSet ranges;
+
+    bool CanRead(uintptr_t addr, size_t len) const override {
+        return ranges.Contains(addr, len);
+    }
+    bool CanWrite(uintptr_t addr, size_t len) const override {
+        for (int i = 0; i < ranges.count; ++i) {
+            if (!ranges.ranges[i].executable && ranges.ranges[i].Contains(addr, len)) return true;
+        }
+        return false;
+    }
+    bool CanExecute(uintptr_t addr) const override {
+        return ranges.ContainsExecutable(addr);
+    }
+};

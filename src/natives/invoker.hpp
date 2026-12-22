@@ -111,6 +111,9 @@ public:
 class Invoker {
 public:
     static bool          Initialize(uintptr_t table_addr, const RangeSet& ranges);
+    // Versao para o console: a sonda de memoria e a de
+    // sceKernelQueryMemoryProtection (nos da tabela ficam no heap).
+    static bool          Initialize(uintptr_t table_addr, const MemoryAccess* mem);
     static bool          IsReady();
     static uintptr_t     TableAddress();
     static NativeHandlerFn GetHandler(uint64_t hash);
@@ -137,8 +140,16 @@ public:
     }
 
 private:
-    static uintptr_t g_table;   // definido em invoker.cpp
-    static RangeSet  g_ranges;
+    static uintptr_t        g_table;   // definido em invoker.cpp
+    static RangeSet         g_ranges;
+    static RangeMemoryAccess g_rangeAccess;
+    static const MemoryAccess* g_mem;
+    // Cache hash -> handler (enderecos nao mudam depois do registro;
+    // evita revalidar a cadeia da tabela a cada chamada de native).
+    static constexpr int kCacheSize = 192;
+    static uint64_t          g_cacheHashes[kCacheSize];
+    static NativeHandlerFn   g_cacheHandlers[kCacheSize];
+    static int               g_cacheCount;
 };
 
 // Jenkins one-at-a-time (joaat) - hash de strings como modelos/armas.

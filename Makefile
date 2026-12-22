@@ -51,9 +51,14 @@ COMMON_FLAGS := \
 CXXFLAGS := $(COMMON_FLAGS) -std=c++17 -fno-exceptions -fno-rtti
 CFLAGS   := $(COMMON_FLAGS) -std=c11
 
+# --export-dynamic e OBRIGATORIO: o plugin_loader do GoldHEN localiza
+# plugin_load/plugin_unload/g_pluginName via sceKernelDlsym (.dynsym).
+# Sem isso os simbolos definidos ficam so no .symtab, o Dlsym falha e o
+# loader ignora o plugin em silencio (bug confirmado em console).
 LDFLAGS := \
 	-m elf_x86_64 \
 	-pie \
+	--export-dynamic \
 	--script $(TOOLCHAIN)/link.x \
 	-e _init \
 	--eh-frame-hdr \
@@ -91,7 +96,7 @@ host-test:
 	@mkdir -p $(BUILD_DIR)
 	g++ -std=c++17 -O1 -Wall -Wextra -Isrc \
 		tests/host_tests.cpp src/core/scanner.cpp src/core/native_table.cpp \
-		src/natives/invoker.cpp src/menu/menu_logic.cpp \
+		src/core/elf_segments.cpp src/natives/invoker.cpp src/menu/menu_logic.cpp \
 		-o $(BUILD_DIR)/host_tests
 	./$(BUILD_DIR)/host_tests
 

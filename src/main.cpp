@@ -5,7 +5,8 @@
 //     -> espera o boot do jogo -> confirma titulo/versao -> localiza a
 //        NativeRegistrationTable por padroes e CHECA cada candidato
 //        (fail-safe: sem tabela valida, nenhum hook e instalado)
-//     -> resolve IS_PLAYER_ONLINE e instala detour x64 no handler
+//     -> resolve IS_PLAYER_ONLINE e instala o gancho por-frame
+//        (detour x64 verificado; senao, troca do handler na tabela)
 //   A cada chamada do script a essa native (varias por frame):
 //     chama a original, e uma vez por frame roda Features + MenuUI
 //     desenhando com natives (contexto de script = renderiza na tela).
@@ -45,25 +46,65 @@ namespace {
 
 volatile bool g_running          = false;
 volatile bool g_unhook_requested = false;
+volatile int  g_loaded_flag      = 0; // guarda contra plugin_load duplicado
+volatile int  g_tick_busy        = 0; // guarda anti-reentrancia do tick
 
+enum class HookKind { None, Detour, TableSwap };
+HookKind        g_hook_kind       = HookKind::None;
 Detour          g_detour{};
-bool            g_detour_constructed = false;
-NativeHandlerFn g_original_tick      = nullptr;
-int             g_last_frame         = -1;
+bool            g_detour_built    = false;
+NativeHandlerFn g_original_tick   = nullptr;
+uintptr_t       g_swap_slot_addr  = 0;
+NativeHandlerFn g_swap_original   = nullptr;
+int             g_last_frame      = -1;
 
 bool LoadFlag(volatile bool& flag) { return __atomic_load_n(&flag, __ATOMIC_ACQUIRE); }
 void StoreFlag(volatile bool& flag, bool value) { __atomic_store_n(&flag, value, __ATOMIC_RELEASE); }
+
+// Libera g_tick_busy na saida (qualquer return) do GameTickHook.
+struct TickBusyGuard {
+    bool acquired;
+    explicit TickBusyGuard(bool a) : acquired(a) {}
+    ~TickBusyGuard() {
+        if (acquired) __atomic_store_n(&g_tick_busy, 0, __ATOMIC_RELEASE);
+    }
+    TickBusyGuard(const TickBusyGuard&) = delete;
+    TickBusyGuard& operator=(const TickBusyGuard&) = delete;
+};
+
+// Restaura o comportamento original do jogo, conforme o modo do gancho.
+// destroy_detour=true tambem libera o trampolim (so fora do hook).
+void RestoreHook(bool destroy_detour) {
+    if (g_hook_kind == HookKind::Detour && g_detour_built) {
+        if (destroy_detour) {
+            Detour_Destroy(&g_detour);
+            g_detour_built = false;
+        } else {
+            Detour_RestoreFunction(&g_detour);
+        }
+    } else if (g_hook_kind == HookKind::TableSwap && g_swap_slot_addr != 0) {
+        if (Platform::MakeWritable(g_swap_slot_addr, sizeof(NativeHandlerFn))) {
+            *reinterpret_cast<NativeHandlerFn*>(g_swap_slot_addr) = g_swap_original;
+        }
+    }
+    g_hook_kind       = HookKind::None;
+    g_original_tick   = nullptr;
+    g_swap_slot_addr  = 0;
+    g_swap_original   = nullptr;
+}
 
 // ---------------- gancho por-frame ----------------
 
 void GameTickHook(void* ctx) {
     if (g_original_tick) g_original_tick(ctx);
 
+    // Um unico thread roda o menu por vez (scripts chamam a native de
+    // varios threads; natives chamadas daqui nao devem se sobrepor).
+    if (__atomic_exchange_n(&g_tick_busy, 1, __ATOMIC_ACQUIRE)) return;
+    TickBusyGuard guard(true);
+
     if (LoadFlag(g_unhook_requested)) {
-        // Restaura os bytes originais. Nao destroi o trampolim aqui:
-        // este hook ainda esta na pilha de chamada.
-        if (g_detour_constructed) Detour_RestoreFunction(&g_detour);
-        g_original_tick = nullptr;
+        RestoreHook(false); // nao libera trampolim com o hook na pilha
         StoreFlag(g_unhook_requested, false);
         Platform::Notify("%s descarregado com seguranca.", Config::kPluginName);
         Platform::Log("unhook via menu concluido");
@@ -109,7 +150,7 @@ bool ContainsInNonExecutableRange(const RangeSet& ranges, uintptr_t addr, size_t
     return false;
 }
 
-bool TableHasCriticalNatives(uintptr_t table, const RangeSet& ranges) {
+bool TableHasCriticalNatives(uintptr_t table, const MemoryAccess& mem) {
     static constexpr uint64_t kCritical[] = {
         Config::kTickNativeHash,                    // IS_PLAYER_ONLINE
         0xFC8202EFC642E6F2ULL,                      // GET_FRAME_COUNT
@@ -126,12 +167,12 @@ bool TableHasCriticalNatives(uintptr_t table, const RangeSet& ranges) {
         0xFE99B66D079CF6BCULL,                      // DISABLE_CONTROL_ACTION
     };
     for (uint64_t hash : kCritical) {
-        if (!FindNativeHandler(table, ranges, hash)) return false;
+        if (!FindNativeHandler(table, mem, hash)) return false;
     }
     return true;
 }
 
-int CountResolvedNatives(uintptr_t table, const RangeSet& ranges) {
+int CountResolvedNatives(uintptr_t table, const MemoryAccess& mem) {
     static constexpr uint64_t kExtended[] = {
         0x239528EACDC3E7DEULL, 0x39FF19C64EF7DA5BULL, 0xB302540597885499ULL, 0xAA5F02DB48D704B9ULL,
         0x6DB47AA77FD94E09ULL, 0xA91C6F0FF7D16A13ULL, 0xA6F312FCCE9C1DFEULL, 0x57FFF03E423A4C0BULL,
@@ -147,28 +188,27 @@ int CountResolvedNatives(uintptr_t table, const RangeSet& ranges) {
     };
     int found = 0;
     for (uint64_t hash : kExtended) {
-        if (FindNativeHandler(table, ranges, hash)) ++found;
+        if (FindNativeHandler(table, mem, hash)) ++found;
     }
     return found;
 }
 
-bool CandidateIsUsable(uintptr_t table, const RangeSet& ranges, const char* origin) {
-    if (table == 0) return false;
-    if (!ContainsInNonExecutableRange(ranges, table, sizeof(uintptr_t) * 256)) {
-        Platform::Log("candidato (%s) 0x%llX fora do segmento de dados - ignorado",
+bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* origin) {
+    if (table == 0 || !mem.CanRead(table, sizeof(uintptr_t) * 256)) {
+        Platform::Log("candidato (%s) 0x%llX nao-legivel - ignorado",
                       origin, static_cast<unsigned long long>(table));
         return false;
     }
-    const TableStats stats = InspectNativeTable(table, ranges);
+    const TableStats stats = InspectNativeTable(table, mem);
     Platform::Log("candidato (%s) tabela=0x%llX buckets=%d nos=%d invalidos=%d natives=%d aceitavel=%d",
                   origin, static_cast<unsigned long long>(table),
                   stats.buckets_non_null, stats.valid_nodes, stats.invalid_nodes,
                   stats.valid_entries, stats.Acceptable() ? 1 : 0);
     if (!stats.Acceptable()) return false;
-    return TableHasCriticalNatives(table, ranges);
+    return TableHasCriticalNatives(table, mem);
 }
 
-uintptr_t FindNativeTable(const RangeSet& ranges) {
+uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
     const MemoryRange* text = ranges.FirstExecutable();
     if (!text) return 0;
 
@@ -183,7 +223,7 @@ uintptr_t FindNativeTable(const RangeSet& ranges) {
         Platform::Log("padrao %s casou em 0x%llX -> candidato 0x%llX",
                       pat.label, static_cast<unsigned long long>(hit),
                       static_cast<unsigned long long>(cand));
-        if (CandidateIsUsable(cand, ranges, pat.label)) return cand;
+        if (CandidateIsUsable(cand, mem, pat.label)) return cand;
     }
 
     // 2) Varredura completa: LEA r64,[rip+disp] (48/4C 8D /r) e
@@ -204,17 +244,71 @@ uintptr_t FindNativeTable(const RangeSet& ranges) {
 
         const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
         if (cand == 0 || (cand % 8) != 0) continue;
-        if (!ContainsInNonExecutableRange(ranges, cand, sizeof(uintptr_t) * 256)) continue;
-        if (!ProbeNativeTable(cand, ranges)) continue;
+        if (!ContainsInNonExecutableRange(ranges, cand, sizeof(uintptr_t) * 256) &&
+            !mem.CanWrite(cand, sizeof(uintptr_t) * 256)) {
+            continue;
+        }
+        if (!ProbeNativeTable(cand, mem)) continue;
 
         Platform::Log("varredura: candidato promissor 0x%llX em .text+0x%llX",
                       static_cast<unsigned long long>(cand),
                       static_cast<unsigned long long>(i));
-        if (CandidateIsUsable(cand, ranges, "varredura-lea")) return cand;
+        if (CandidateIsUsable(cand, mem, "varredura-lea")) return cand;
     }
 
     Platform::Log("nenhuma tabela de natives valida encontrada");
     return 0;
+}
+
+// ---------------- instalacao do gancho ----------------
+
+bool InstallHook(uintptr_t table, const MemoryAccess& mem, NativeHandlerFn tick_handler) {
+    // Metodo 1: detour x64 no handler (com verificacao dos bytes escritos).
+    Detour_Construct(&g_detour, DetourMode_x64);
+    g_detour_built = true;
+    void* stub = Detour_DetourFunction(&g_detour, reinterpret_cast<uint64_t>(tick_handler),
+                                       reinterpret_cast<void*>(&GameTickHook));
+    const uint8_t* head = reinterpret_cast<const uint8_t*>(tick_handler);
+    if (stub && head[0] == 0xFF && head[1] == 0x25) { // jmp qword [rip+..] foi escrito
+        g_original_tick = reinterpret_cast<NativeHandlerFn>(stub);
+        g_hook_kind     = HookKind::Detour;
+        Platform::Log("gancho instalado via detour em 0x%llX",
+                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(tick_handler)));
+        return true;
+    }
+    Platform::Log("detour nao verificado (stub=%p bytes=%02X %02X); tentando troca na tabela...",
+                  stub, head[0], head[1]);
+    Detour_Destroy(&g_detour);
+    g_detour_built = false;
+
+    // Metodo 2: troca o handler dentro do no da tabela.
+    uintptr_t node_addr = 0;
+    int index = 0;
+    NativeHandlerFn original = nullptr;
+    if (!FindNativeSlot(table, mem, Config::kTickNativeHash, &node_addr, &index, &original)) {
+        Platform::Log("fallback: slot de IS_PLAYER_ONLINE nao encontrado");
+        return false;
+    }
+    const uintptr_t slot_addr = node_addr +
+        offsetof(ScrNativeRegistration, handlers) +
+        static_cast<uintptr_t>(index) * sizeof(NativeHandlerFn);
+    if (!Platform::MakeWritable(slot_addr, sizeof(NativeHandlerFn))) {
+        Platform::Log("fallback: mprotect do slot 0x%llX falhou",
+                      static_cast<unsigned long long>(slot_addr));
+        return false;
+    }
+    *reinterpret_cast<NativeHandlerFn*>(slot_addr) = &GameTickHook;
+    if (*reinterpret_cast<NativeHandlerFn*>(slot_addr) != &GameTickHook) {
+        Platform::Log("fallback: escrita no slot nao pegou");
+        return false;
+    }
+    g_original_tick   = original;
+    g_swap_original   = original;
+    g_swap_slot_addr  = slot_addr;
+    g_hook_kind       = HookKind::TableSwap;
+    Platform::Log("gancho instalado via troca na tabela (slot=0x%llX)",
+                  static_cast<unsigned long long>(slot_addr));
+    return true;
 }
 
 // ---------------- thread de inicializacao ----------------
@@ -224,7 +318,7 @@ void* InitWorker(void*) {
     if (!LoadFlag(g_running)) return nullptr;
 
     const Platform::ProcessInfo proc = Platform::GetProcessInfo();
-    const RangeSet ranges = Platform::GetMainModuleRanges();
+    const RangeSet ranges = Platform::GetMainModuleRanges(proc.base_address);
 
     Platform::Log("init: titulo=%s versao=%s base=0x%llX ok=%d ranges=%d",
                   proc.title_id, proc.version,
@@ -249,9 +343,11 @@ void* InitWorker(void*) {
         return nullptr;
     }
 
+    const MemoryAccess* mem = Platform::GetQueryMemoryAccess(ranges);
+
     uintptr_t table = 0;
     for (int attempt = 0; attempt < Config::kMaxInitAttempts && LoadFlag(g_running); ++attempt) {
-        table = FindNativeTable(ranges);
+        table = FindNativeTable(ranges, *mem);
         if (table != 0) break;
         Platform::Log("tentativa %d/%d: tabela ainda nao valida, aguardando...",
                       attempt + 1, Config::kMaxInitAttempts);
@@ -263,7 +359,7 @@ void* InitWorker(void*) {
         return nullptr;
     }
 
-    if (!Natives::Invoker::Initialize(table, ranges)) {
+    if (!Natives::Invoker::Initialize(table, mem)) {
         Platform::Log("falha ao inicializar o invoker");
         return nullptr;
     }
@@ -280,15 +376,9 @@ void* InitWorker(void*) {
         return nullptr;
     }
 
-    Detour_Construct(&g_detour, DetourMode_x64);
-    g_detour_constructed = true;
-    g_original_tick = reinterpret_cast<NativeHandlerFn>(
-        Detour_DetourFunction(&g_detour, reinterpret_cast<uint64_t>(tick_handler),
-                              reinterpret_cast<void*>(&GameTickHook)));
-    if (!g_original_tick) {
-        Platform::Log("detour do tick falhou");
+    if (!InstallHook(table, *mem, tick_handler)) {
+        Platform::Log("falha ao instalar o gancho (detour e troca falharam)");
         Platform::Notify("%s: falha ao instalar o gancho do menu.", Config::kPluginName);
-        g_detour_constructed = false;
         return nullptr;
     }
 
@@ -296,7 +386,7 @@ void* InitWorker(void*) {
     std::strncpy(info.title_id, proc.title_id, sizeof(info.title_id) - 1);
     std::strncpy(info.game_version, proc.version, sizeof(info.game_version) - 1);
     info.native_table = table;
-    info.natives_found = CountResolvedNatives(table, ranges);
+    info.natives_found = CountResolvedNatives(table, *mem);
     Features::SetPluginInfo(info);
 
     Platform::Log("menu ativo: tabela=0x%llX tick=0x%llX natives=%d",
@@ -312,11 +402,7 @@ void* InitWorker(void*) {
 
 void ShutdownHook() {
     StoreFlag(g_running, false);
-    if (g_detour_constructed) {
-        Detour_Destroy(&g_detour);
-        g_detour_constructed = false;
-    }
-    g_original_tick = nullptr;
+    RestoreHook(true);
 }
 
 } // namespace
@@ -333,13 +419,24 @@ PLUGIN_EXPORT int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc;
     (void)argv;
 
+    // O loader pode chamar plugin_load duas vezes se o .prx estiver em
+    // [default] E na secao do titulo: inicializa uma vez so.
+    if (__atomic_exchange_n(&g_loaded_flag, 1, __ATOMIC_ACQUIRE)) {
+        Platform::Log("%s plugin_load duplicado ignorado", Config::kPluginName);
+        return 0;
+    }
+
     StoreFlag(g_running, true);
     StoreFlag(g_unhook_requested, false);
     g_last_frame = -1;
 
     Platform::Log("%s v%s plugin_load", Config::kPluginName, Config::kPluginVersionStr);
+    Platform::Notify("%s v%s: plugin carregado.\nProcurando tabela de natives...",
+                     Config::kPluginName, Config::kPluginVersionStr);
+
     if (!Platform::CreateInitThread(&InitWorker, "gtav_menu105")) {
         Platform::Log("falha ao criar a thread de init");
+        __atomic_store_n(&g_loaded_flag, 0, __ATOMIC_RELEASE);
         return -1;
     }
     return 0;
@@ -350,6 +447,7 @@ PLUGIN_EXPORT int32_t plugin_unload(int32_t argc, const char* argv[]) {
     (void)argv;
     Platform::Log("%s plugin_unload", Config::kPluginName);
     ShutdownHook();
+    __atomic_store_n(&g_loaded_flag, 0, __ATOMIC_RELEASE);
     return 0;
 }
 

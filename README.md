@@ -43,8 +43,9 @@ Veja [Compilando](#compilando) abaixo.
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
 4. Abra o GTA V (versão **01.05**) e entre no **Modo História**.
-5. Deve aparecer a notificação
-   *"GTAV_Menu_105 v1.05.0 carregado ... Segure L1 + Direita p/ abrir."*
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.05.1: plugin carregado.
+   Procurando tabela de natives..."* e, ao terminar,
+   *"GTAV_Menu_105 v1.05.1 carregado (CUSA00419 01.05)! Segure L1 + Direita p/ abrir."*
 6. **Segure `L1` e aperte `→` (D-Pad)** para abrir/fechar o menu.
 
 ### Controles
@@ -121,12 +122,21 @@ e compila o `.prx` a cada push/pull request.
    colados (que variam por região): primeiro por padrões de bytes
    conhecidos, depois por varredura de instruções `LEA/MOV` RIP-relativas.
    Cada candidato só é aceito depois de **validação completa**
-   (256 buckets, hashes no bucket certo, handlers dentro do `.text`,
+   (256 buckets, hashes no bucket certo, handlers executáveis,
    milhares de natives) **e** de as natives críticas do menu existirem.
-4. **Gancho por-frame**: detour x64 no handler de `IS_PLAYER_ONLINE`
-   (chamado o tempo todo pelos scripts, no thread de script — é esse
+   Os segmentos do eboot são obtidos da base do processo
+   (`sys_sdk_proc_info` + `sceKernelGetModuleInfoFromAddr`/program headers
+   ELF), e como **os nós da tabela ficam no heap do jogo**, toda leitura
+   é precedida de `sceKernelQueryMemoryProtection` — endereço não
+   mapeado é rejeitado sem crash.
+4. **Gancho por-frame**: detour x64 verificado no handler de
+   `IS_PLAYER_ONLINE` (com fallback de troca do handler na tabela;
+   chamado o tempo todo pelos scripts, no thread de script — é esse
    contexto que faz `DRAW_RECT`/texto aparecerem na tela). O menu roda
-   uma vez por frame (`GET_FRAME_COUNT`).
+   uma vez por frame (`GET_FRAME_COUNT`), com guarda anti-reentrância.
+   O link usa `--export-dynamic`: o loader do GoldHEN encontra
+   `plugin_load` via `sceKernelDlsym` (`.dynsym`) — sem isso o plugin
+   é ignorado em silêncio (bug confirmado em console real).
 5. **Invoker seguro**: hash não encontrado = a chamada vira um no-op que
    devolve zero. Nenhum handler nulo é chamado.
 6. **Log de diagnóstico** em **`/data/GoldHEN/gtav_menu105.log`** com

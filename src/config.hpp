@@ -23,8 +23,8 @@ namespace Config {
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
 inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 1.05 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010500u; // 1.05.00 no formato GoldHEN (BCD-ish)
-inline constexpr const char* kPluginVersionStr = "1.05.0";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010501u; // 1.05.01 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.05.1";
 
 // App-version aceita do GTA V (string de proc_info.version). Vazia = qualquer.
 inline constexpr const char* kTargetGameVersion = "01.05";

@@ -11,8 +11,11 @@
 // 7 pares (hash -> handler). Layout x86_64 classico do GTA V ate ~1.48;
 // o GTA V 1.05 usa este formato simples (sem ofuscacao XOR).
 //
-// IMPORTANTE (seguranca): nenhum endereco vindo do binario e dereferenciado
-// sem antes ser conferido contra os RangeSet de modulos conhecidos.
+// IMPORTANTE (seguranca): nenhum endereco vindo do binario do jogo e
+// dereferenciado sem antes passar por MemoryAccess::CanRead/CanExecute.
+// Na versao com RangeSet, "passar" = estar dentro dos segmentos de um
+// buffer conhecido; no console, Platform usa
+// sceKernelQueryMemoryProtection (os nos ficam no heap do jogo).
 
 using NativeHandlerFn = void (*)(void* scrNativeCallContext);
 
@@ -43,22 +46,59 @@ struct TableStats {
     }
 };
 
+// --- versoes com MemoryAccess (usadas no console) ---
+
 // Valida um unico no. Retorna o numero de entries validas ou -1 se o no
-// for invalido (fora dos intervalos, handler fora do texto, hash cujo
+// for invalido (fora dos intervalos, handler nao-executavel, hash cujo
 // byte baixo nao bate com o bucket, etc).
-int ValidateRegistrationNode(uintptr_t node_addr, int bucket_index, const RangeSet& ranges);
+int ValidateRegistrationNode(uintptr_t node_addr, int bucket_index, const MemoryAccess& mem);
 
 // Inspeciona (sem encontrar handler) a tabela inteira em table_addr
-// (256 ponteiros). Preenche stats. Nenhuma leitura fora de `ranges`
-// e feita: candidato invalido apenas gera invalid_nodes.
-TableStats InspectNativeTable(uintptr_t table_addr, const RangeSet& ranges);
+// (256 ponteiros). Preenche stats sem nunca ler memoria nao mapeada.
+TableStats InspectNativeTable(uintptr_t table_addr, const MemoryAccess& mem);
 
 // Sonda rapida para varredura de candidatos: verifica apenas os 32
 // primeiros buckets. Retorna true se ha nos validos suficientes e
-// nenhum invalido - sinal forte o bastante para rodar InspectNativeTable.
-bool ProbeNativeTable(uintptr_t table_addr, const RangeSet& ranges);
+// nenhum invalido - sinal forte o bastante para InspectNativeTable.
+bool ProbeNativeTable(uintptr_t table_addr, const MemoryAccess& mem);
 
 // Procura o handler de um hash seguindo a cadeia do bucket correto,
-// com todas as mesmas verificacoes de intervalo. Retorna nullptr se
-// nao achar (ou se a tabela parecer corrompida naquele ponto).
-NativeHandlerFn FindNativeHandler(uintptr_t table_addr, const RangeSet& ranges, uint64_t hash);
+// com todas as mesmas verificacoes de seguranca.
+NativeHandlerFn FindNativeHandler(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash);
+
+// Como FindNativeHandler, mas tambem devolve onde o handler esta
+// gravado (endereco do slot) - usado pelo fallback de hook que troca
+// o ponteiro na tabela em vez de fazer detour no codigo.
+bool FindNativeSlot(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash,
+                    uintptr_t* node_addr_out, int* index_out,
+                    NativeHandlerFn* handler_out);
+
+// --- atalhos com RangeSet (testes de host / buffers conhecidos) ---
+
+inline int ValidateRegistrationNode(uintptr_t node_addr, int bucket_index, const RangeSet& ranges) {
+    RangeMemoryAccess mem;
+    mem.ranges = ranges;
+    return ValidateRegistrationNode(node_addr, bucket_index, mem);
+}
+inline TableStats InspectNativeTable(uintptr_t table_addr, const RangeSet& ranges) {
+    RangeMemoryAccess mem;
+    mem.ranges = ranges;
+    return InspectNativeTable(table_addr, mem);
+}
+inline bool ProbeNativeTable(uintptr_t table_addr, const RangeSet& ranges) {
+    RangeMemoryAccess mem;
+    mem.ranges = ranges;
+    return ProbeNativeTable(table_addr, mem);
+}
+inline NativeHandlerFn FindNativeHandler(uintptr_t table_addr, const RangeSet& ranges, uint64_t hash) {
+    RangeMemoryAccess mem;
+    mem.ranges = ranges;
+    return FindNativeHandler(table_addr, mem, hash);
+}
+inline bool FindNativeSlot(uintptr_t table_addr, const RangeSet& ranges, uint64_t hash,
+                           uintptr_t* node_addr_out, int* index_out,
+                           NativeHandlerFn* handler_out) {
+    RangeMemoryAccess mem;
+    mem.ranges = ranges;
+    return FindNativeSlot(table_addr, mem, hash, node_addr_out, index_out, handler_out);
+}

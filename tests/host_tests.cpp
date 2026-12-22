@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/elf_segments.hpp"
 #include "core/native_table.hpp"
 #include "core/scanner.hpp"
 #include "menu/menu_logic.hpp"
@@ -144,6 +145,55 @@ static void TestNativeTableValidation() {
     CHECK(FindNativeHandler(good_table, ranges, 0x12345678ULL) == nullptr, "hash ausente retorna nulo");
     CHECK(FindNativeHandler(0, ranges, wanted) == nullptr, "tabela nula segura");
     CHECK(FindNativeHandler(good_table, RangeSet{}, wanted) == nullptr, "sem ranges retorna nulo");
+
+    // FindNativeSlot (fallback que troca o handler na tabela)
+    uintptr_t slot_node = 0;
+    int slot_index = -1;
+    NativeHandlerFn slot_handler = nullptr;
+    CHECK(FindNativeSlot(good_table, ranges, wanted, &slot_node, &slot_index, &slot_handler),
+          "slot encontrado");
+    CHECK(slot_handler == FindNativeHandler(good_table, ranges, wanted), "slot: mesmo handler");
+    CHECK(slot_index == 0, "slot: primeiro indice com o hash");
+    const uintptr_t expect_slot = slot_node + offsetof(ScrNativeRegistration, handlers) +
+                                  static_cast<uintptr_t>(slot_index) * sizeof(NativeHandlerFn);
+    CHECK(*reinterpret_cast<NativeHandlerFn*>(expect_slot) == slot_handler, "slot: endereco bate");
+    CHECK(!FindNativeSlot(good_table, ranges, 0x9999999999999999ULL, &slot_node, &slot_index, &slot_handler),
+          "slot ausente retorna falso");
+}
+
+static void PutU16(uint8_t* p, uint16_t v) { std::memcpy(p, &v, sizeof(v)); }
+static void PutU32(uint8_t* p, uint32_t v) { std::memcpy(p, &v, sizeof(v)); }
+static void PutU64(uint8_t* p, uint64_t v) { std::memcpy(p, &v, sizeof(v)); }
+
+static void TestElfSegments() {
+    std::memset(g_fake_code, 0, sizeof(g_fake_code));
+    uint8_t* elf = g_fake_code;
+    elf[0] = 0x7F; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F'; elf[4] = 2; // ELFCLASS64
+    PutU64(elf + 32, 64);   // e_phoff
+    PutU16(elf + 54, 56);   // e_phentsize
+    PutU16(elf + 56, 2);    // e_phnum
+
+    uint8_t* ph0 = elf + 64;        // PT_LOAD R+X (texto)
+    PutU32(ph0 + 0, 1); PutU32(ph0 + 4, 5); PutU64(ph0 + 16, 0); PutU64(ph0 + 40, 0x1000);
+    uint8_t* ph1 = elf + 64 + 56;   // PT_LOAD RW (dados)
+    PutU32(ph1 + 0, 1); PutU32(ph1 + 4, 6); PutU64(ph1 + 16, 0x1000); PutU64(ph1 + 40, 0x2000);
+
+    const uintptr_t base = 0x400000;
+    RangeSet ranges;
+    const int added = ParseElfLoadSegments(elf, sizeof(g_fake_code), base, ranges);
+    CHECK(added == 2 && ranges.count == 2, "ELF: 2 segmentos PT_LOAD");
+    CHECK(ranges.ranges[0].executable && ranges.ranges[0].base == base && ranges.ranges[0].size == 0x1000,
+          "ELF: texto executavel na base");
+    CHECK(!ranges.ranges[1].executable && ranges.ranges[1].base == base + 0x1000 && ranges.ranges[1].size == 0x2000,
+          "ELF: dados nao-executavel apos o texto");
+    CHECK(ranges.ContainsExecutable(base), "ELF: base esta no segmento executavel");
+
+    RangeSet bad;
+    CHECK(ParseElfLoadSegments(elf, 32, base, bad) == 0, "ELF truncado rejeitado");
+    uint8_t save = elf[1];
+    elf[1] = 'X';
+    CHECK(ParseElfLoadSegments(elf, sizeof(g_fake_code), base, bad) == 0, "ELF magic errada rejeitada");
+    elf[1] = save;
 }
 
 static int g_captured_arg = 0;
@@ -228,6 +278,7 @@ static void TestJoaat() {
 
 int main() {
     TestScanner();
+    TestElfSegments();
     TestNativeTableValidation();
     TestInvoker();
     TestMenuLogic();
