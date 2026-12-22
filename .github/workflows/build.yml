@@ -54,6 +54,17 @@ jobs:
       - name: Build plugin (.prx)
         run: make -j2
 
+      # O loader do GoldHEN resolve plugin_load via sceKernelDlsym (.dynsym).
+      # Sem --export-dynamic o simbolo definido some do .dynsym e o plugin
+      # e ignorado em silencio no console - este passo falha o build se
+      # os exports sumirem outra vez.
+      - name: Verify dynsym exports (plugin_load etc.)
+        run: |
+          llvm-readelf --dyn-syms build/gtav_menu105.elf | tee /tmp/dynsyms.txt | grep -E "plugin_load|plugin_unload|g_pluginName|g_pluginVersion"
+          grep -q " plugin_load" /tmp/dynsyms.txt
+          grep -q " plugin_unload" /tmp/dynsyms.txt
+          grep -q " g_pluginName" /tmp/dynsyms.txt
+
       - name: Upload PRX artifact
         uses: actions/upload-artifact@v4
         with:
