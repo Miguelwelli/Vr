@@ -31,7 +31,7 @@
 #define PLUGIN_NAME "vr_menu"
 #define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00/1.05 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010203 // 1.2.3
+#define PLUGIN_VERSION_HEX 0x00010204 // 1.2.4
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -57,23 +57,15 @@ extern volatile bool g_requestUnload; // defined in menu.cpp
 // even when on-screen notifications are not visible.
 // ---------------------------------------------------------------------------
 static void LogText(const char* text) {
-    // Method 1: stdio (libc).
-    std::FILE* f = std::fopen("/data/GoldHEN/vr_menu.log", "a");
-    if (f) {
-        std::fputs(text, f);
-        std::fputc('\n', f);
-        std::fflush(f);
-        std::fclose(f);
-    }
-    // Method 2: raw kernel syscalls (same mechanism GoldHEN's loader uses
-    // to write plugins.ini: O_CREAT|O_WRONLY|O_APPEND on FreeBSD/Orbis).
-    // Covers the case where stdio is not usable yet during early loading.
+    // Kernel syscalls only (same mechanism GoldHEN's loader uses to write
+    // plugins.ini: O_CREAT|O_WRONLY|O_APPEND on FreeBSD/Orbis). Deliberately
+    // NO stdio: fopen/errno/TLS from a not-yet-initialized module context
+    // crashed GTA V at launch in v1.2.3.
     int fd = sceKernelOpen("/data/GoldHEN/vr_menu.log", 0x200 | 0x001 | 0x008, 0777);
-    if (fd >= 0) {
-        sceKernelWrite(fd, text, std::strlen(text));
-        sceKernelWrite(fd, "\n", 1);
-        sceKernelClose(fd);
-    }
+    if (fd < 0) return;
+    sceKernelWrite(fd, text, std::strlen(text));
+    sceKernelWrite(fd, "\n", 1);
+    sceKernelClose(fd);
 }
 
 static void LogFmt(const char* fmt, ...) {
@@ -262,7 +254,7 @@ bool IsTargetTitle(const char* titleId) {
 extern "C" __attribute__((visibility("default")))
 int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
-    NotifyText("VR Menu v1.2.3: plugin_load chamado!");
+    NotifyText("VR Menu v1.2.4: plugin_load chamado!");
     LogText("plugin_load: entered");
     std::printf("[GoldHEN] %s <%s\\Ver.0x%08x> %s\n", g_pluginName, PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
@@ -350,14 +342,13 @@ int32_t plugin_unload(int32_t argc, const char* argv[]) {
 extern "C" __attribute__((weak, visibility("hidden")))
 int32_t module_start(int64_t argc, const void* args) {
     (void)argc; (void)args;
-    LogText("module_start: vr_menu module mapped into process");
-    NotifyText("VR Menu v1.2.3: modulo carregado! (module_start)");
+    // No-op on purpose (GoldHEN template rule): calls made here run inside
+    // LoadStartModule; stdio/TLS there crashed GTA V at launch in v1.2.3.
     return 0;
 }
 
 extern "C" __attribute__((weak, visibility("hidden")))
 int32_t module_stop(int64_t argc, const void* args) {
     (void)argc; (void)args;
-    LogText("module_stop: called");
     return 0;
 }
