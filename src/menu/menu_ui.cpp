@@ -4,6 +4,7 @@
 
 #include "menu/features.hpp"
 #include "natives/natives.hpp"
+#include "ps4/platform.hpp"
 
 namespace MenuUI {
 
@@ -39,6 +40,14 @@ constexpr int kCtrlPadDown  = 233;
 constexpr int kCtrlPadLeft  = 234;
 constexpr int kCtrlPadRight = 235;
 constexpr int kCtrlTouchpad = 244; // botao fisico touchpad do DualShock 4
+
+// Eixos analogicos (para navegacao intencional com histerese).
+constexpr int kAxisFrontendX = 195;
+constexpr int kAxisFrontendY = 196;
+constexpr int kAxisLeftX     = 218;
+constexpr int kAxisLeftY     = 219;
+constexpr int kAxisRightX    = 220;
+constexpr int kAxisRightY    = 221;
 
 constexpr int kCtrlCrossGameplay  = 18; // fallback do X (SKIP_CUTSCENE e ligado ao Cross no PS4)
 constexpr int kCtrlSquareGameplay = 22; // Quadrado (JUMP) no PS4
@@ -144,6 +153,107 @@ bool ButtonEdge(bool now, bool prev, int a, int b) {
     return (now && !prev) || (a >= 0 && JustPressedCtl(a)) || (b >= 0 && JustPressedCtl(b));
 }
 
+float AbsF(float v) { return v < 0.0f ? -v : v; }
+
+// ---- Eixos do analogico (195/196 frontend, 218/219 script left) ----
+// GET_CONTROL_NORMAL_VALUE devolve 0..1 com o centro em 0.5; aqui
+// convertemos para -1..1 (negativo = cima/esquerda). A navegacao por
+// analogico e' intencional e com histerese (engage >0.55, libera
+// <0.25), para nao vazar para o toggle nem piscar na zona morta.
+struct Axes {
+    float fx = 0, fy = 0, lx = 0, ly = 0;
+};
+
+float AxisSigned(int ctrl) {
+    return PAD::GET_CONTROL_NORMAL_VALUE(0, ctrl) * 2.0f - 1.0f;
+}
+
+Axes ReadAxes() {
+    Axes a;
+    a.fx = AxisSigned(kAxisFrontendX);
+    a.fy = AxisSigned(kAxisFrontendY);
+    a.lx = AxisSigned(kAxisLeftX);
+    a.ly = AxisSigned(kAxisLeftY);
+    return a;
+}
+
+int g_stick_v = 0; // -1 cima, 0 neutro, 1 baixo
+int g_stick_h = 0; // -1 esquerda, 0 neutro, 1 direita
+
+struct StickEdges {
+    bool up = false, down = false, left = false, right = false;
+};
+
+StickEdges UpdateStickEdges(const Axes& a) {
+    StickEdges e;
+    const float vy = AbsF(a.fy) >= AbsF(a.ly) ? a.fy : a.ly;
+    const float vx = AbsF(a.fx) >= AbsF(a.lx) ? a.fx : a.lx;
+    if (g_stick_v == 0) {
+        if (vy < -0.55f)     { g_stick_v = -1; e.up = true; }
+        else if (vy > 0.55f) { g_stick_v = 1;  e.down = true; }
+    } else if (AbsF(vy) < 0.25f) {
+        g_stick_v = 0;
+    }
+    if (g_stick_h == 0) {
+        if (vx < -0.55f)     { g_stick_h = -1; e.left = true; }
+        else if (vx > 0.55f) { g_stick_h = 1;  e.right = true; }
+    } else if (AbsF(vx) < 0.25f) {
+        g_stick_h = 0;
+    }
+    return e;
+}
+
+// ---- Sonda de diagnostico de entrada ----
+// Registra transicoes dos IDs candidatos (grupos 0 e 2 x normal/
+// disabled) e amostras dos eixos no log do plugin. Objetivo: mapear
+// em console qual ID cada botao/analogico dispara nesta build, para
+// fixar o mapeamento com dados (nao no chute). A leitura nao tem
+// efeito colateral; throttle de ~150ms por celula limita o log.
+struct ProbeCell { bool prev = false; uint32_t last_frame = 0; };
+constexpr int kProbeIds[] = { 187, 188, 189, 190, 201, 202, 203, 205, 206, 232, 233, 234, 235, 244 };
+constexpr int kProbeIdCount = static_cast<int>(sizeof(kProbeIds) / sizeof(kProbeIds[0]));
+ProbeCell g_probe[kProbeIdCount][4]; // [id][grupo 0/2 x normal/disabled]
+uint32_t g_probe_lines = 0;
+uint32_t g_probe_ax_frame = 0;
+
+bool ProbePressed(int grp, int var, int id) {
+    return var ? PAD::IS_DISABLED_CONTROL_PRESSED(grp, id)
+               : PAD::IS_CONTROL_PRESSED(grp, id);
+}
+
+void ProbeSample(const Axes& a) {
+    if (g_probe_lines > 6000) return;
+    const uint32_t f = g_state.frame_counter;
+    const int open = g_state.IsOpen() ? 1 : 0;
+    for (int i = 0; i < kProbeIdCount; ++i) {
+        const int id = kProbeIds[i];
+        for (int cell = 0; cell < 4; ++cell) {
+            const int grp = (cell & 2) ? 2 : 0;
+            const int var = (cell & 1) ? 1 : 0;
+            const bool now = ProbePressed(grp, var, id);
+            ProbeCell& c = g_probe[i][cell];
+            if (now != c.prev) {
+                if (f - c.last_frame >= 9) {
+                    Platform::Log("probe f=%llu id=%d g=%d %s->%d open=%d fx=%.2f fy=%.2f",
+                                  (unsigned long long)f, id, grp, var ? "dis" : "nor",
+                                  now ? 1 : 0, open, (double)a.fx, (double)a.fy);
+                    c.last_frame = f;
+                    ++g_probe_lines;
+                }
+                c.prev = now;
+            }
+        }
+    }
+    if ((AbsF(a.fx) > 0.4f || AbsF(a.fy) > 0.4f || AbsF(a.lx) > 0.4f || AbsF(a.ly) > 0.4f) &&
+        f - g_probe_ax_frame >= 15) {
+        Platform::Log("probe-ax f=%llu fx=%.2f fy=%.2f lx=%.2f ly=%.2f open=%d",
+                      (unsigned long long)f, (double)a.fx, (double)a.fy,
+                      (double)a.lx, (double)a.ly, open);
+        g_probe_ax_frame = f;
+        ++g_probe_lines;
+    }
+}
+
 void DisableGameControls() {
     // Desabilita os dois mapeamentos (frontend + script pad/gameplay)
     // para o jogo nao reagir atras do menu.
@@ -161,7 +271,10 @@ void DisableGameControls() {
         PAD::SET_INPUT_EXCLUSIVE(0, ctrl);
     }
     // Acoes de gameplay: o personagem nao anda/luta atras do menu.
-    const int blocked[] = { 19, 21, 22, 27, 37, 48, 85, 172, 173, 174, 175, 176, 177 };
+    // 220/221 sao os eixos de camera (direito): congela a camera para
+    // o analogico nao disputar input com o menu.
+    const int blocked[] = { 19, 21, 22, 27, 37, 48, 85, 172, 173, 174, 175, 176, 177,
+                            kAxisRightX, kAxisRightY };
     for (int ctrl : blocked) {
         PAD::DISABLE_CONTROL_ACTION(0, ctrl, true);
     }
@@ -179,7 +292,14 @@ void HandleInput() {
         PAD::DISABLE_CONTROL_ACTION(0, kCtrlTouchpad, true);
     }
 
+    // Ordem do frame: amostra botoes+eixos UMA vez (snapshot unico),
+    // sonda de diagnostico e bordas; abrir/fechar e' decidido sobre
+    // esse snapshot, e a navegacao por analogico so e' consumida com
+    // o menu aberto (nada vaza para o toggle).
     const Buttons now = ReadButtons();
+    const Axes axes = ReadAxes();
+    ProbeSample(axes);
+    const StickEdges stick = UpdateStickEdges(axes);
     const Buttons edge = {
         ButtonEdge(now.up, g_prev_buttons.up, kCtrlUp, -1),
         ButtonEdge(now.down, g_prev_buttons.down, kCtrlDown, -1),
@@ -227,18 +347,21 @@ void HandleInput() {
     // que faziam opcoes ligarem/desligarem sozinhas).
     const bool nav_gate_open = (g_state.frame_counter - g_state.last_nav_frame) >= 10;
 
-    if ((nav_gate_open && edge.up) || (can_repeat && now.up)) {
+    const bool held_up   = now.up || g_stick_v < 0;
+    const bool held_down = now.down || g_stick_v > 0;
+
+    if ((nav_gate_open && (edge.up || stick.up)) || (can_repeat && held_up)) {
         g_state.MoveUp(g_state.option_count); // contagem do frame anterior
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
-    } else if ((nav_gate_open && edge.down) || (can_repeat && now.down)) {
+    } else if ((nav_gate_open && (edge.down || stick.down)) || (can_repeat && held_down)) {
         g_state.MoveDown(g_state.option_count);
         g_state.last_nav_frame = g_state.frame_counter;
         PlaySound("NAV_UP_DOWN");
     }
 
-    g_pressed_left   = nav_gate_open && edge.left;
-    g_pressed_right  = nav_gate_open && edge.right;
+    g_pressed_left   = nav_gate_open && (edge.left || stick.left);
+    g_pressed_right  = nav_gate_open && (edge.right || stick.right);
     g_pressed_select = nav_gate_open && edge.accept;
 
     if (g_pressed_left || g_pressed_right) {

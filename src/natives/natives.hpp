@@ -141,6 +141,8 @@ inline bool IS_DISABLED_CONTROL_PRESSED(int padIndex, int control) { return Nati
 inline bool IS_DISABLED_CONTROL_JUST_PRESSED(int padIndex, int control) { return Natives::Invoker::Invoke<bool>(0x91AEF906BCA88877ULL, padIndex, control); }
 inline bool IS_CONTROL_PRESSED(int padIndex, int control) { return Natives::Invoker::Invoke<bool>(0xF3A21BCD95725A4AULL, padIndex, control); }
 inline bool IS_CONTROL_JUST_PRESSED(int padIndex, int control) { return Natives::Invoker::Invoke<bool>(0x580417101DDB492FULL, padIndex, control); }
+inline float GET_CONTROL_VALUE(int padIndex, int control) { return Natives::Invoker::Invoke<float>(0xD95E79E8686D2C27ULL, padIndex, control); }
+inline float GET_CONTROL_NORMAL_VALUE(int padIndex, int control) { return Natives::Invoker::Invoke<float>(0xEC3C9B8D5327B563ULL, padIndex, control); }
 inline void DISABLE_CONTROL_ACTION(int padIndex, int control, bool disable) { Natives::Invoker::Invoke<void>(0xFE99B66D079CF6BCULL, padIndex, control, disable); }
 inline void SET_INPUT_EXCLUSIVE(int padIndex, int control) { Natives::Invoker::Invoke<void>(0xEDE476E5EE29EDB1ULL, padIndex, control); }
 } // namespace PAD
