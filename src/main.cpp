@@ -393,11 +393,11 @@ void* InitWorker(void*) {
                   static_cast<unsigned long long>(table),
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(tick_handler)),
                   info.natives_found);
-    Platform::Notify("%s v%s carregado (%s %s)!\n%s",
+    Platform::Notify("%s v%s carregado (%s %s) [%s]!\n%s",
                      Config::kPluginName, Config::kPluginVersionStr,
                      proc.title_id[0] ? proc.title_id : "GTA V",
                      proc.version[0] ? proc.version : Config::kTargetGameVersion,
-                     Config::kOpenHint);
+                     Config::kBuildTag, Config::kOpenHint);
     return nullptr;
 }
 
@@ -431,9 +431,9 @@ PLUGIN_EXPORT int32_t plugin_load(int32_t argc, const char* argv[]) {
     StoreFlag(g_unhook_requested, false);
     g_last_frame = -1;
 
-    Platform::Log("%s v%s plugin_load", Config::kPluginName, Config::kPluginVersionStr);
-    Platform::Notify("%s v%s: plugin carregado.\nProcurando tabela de natives...",
-                     Config::kPluginName, Config::kPluginVersionStr);
+    Platform::Log("%s v%s [%s] plugin_load", Config::kPluginName, Config::kPluginVersionStr, Config::kBuildTag);
+    Platform::Notify("%s v%s [%s]: plugin carregado.\nProcurando tabela de natives...",
+                     Config::kPluginName, Config::kPluginVersionStr, Config::kBuildTag);
 
     if (!Platform::CreateInitThread(&InitWorker, "gtav_menu105")) {
         Platform::Log("falha ao criar a thread de init");

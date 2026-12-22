@@ -5,21 +5,20 @@
 #include "menu/features.hpp"
 #include "natives/natives.hpp"
 #include "ps4/platform.hpp"
+#include "config.hpp"
 
 namespace MenuUI {
 
 namespace {
 
-// IDs de controle no PS4 (grupo 0). Dois mapeamentos sao consultados
-// para cada botao, porque nem todo build/thread enxerga os dois:
-//  * "frontend": Up188 Down187 Left189 Right190 X201 O202 Quadrado203
-//    L1 205 R1 206 - lidos pela variante "disabled" (o jogo desabilita
-//    os controles frontend durante o gameplay; o menu PS4 de referencia
-//    verificado em console usa exatamente este caminho);
-//  * Touchpad244 (confirmado em console: abre o menu). Os IDs
-//    script-pad 232-235 NAO sao lidos para navegacao (comportaram-se
-//    como eixos do analogico em console); so sao desabilitados com o
-//    menu aberto para o jogo nao reagir atras dele;
+// IDs de controle no PS4 (grupo 0), mapeamento auditado em console:
+//  * Direcoes do D-Pad: IDs script-pad Cima232 Baixo233 Esquerda234
+//    Direita235. Os frontend 187-190 NAO sao usados para navegacao:
+//    nesta build eles sao derivados dos eixos do analogico (testado
+//    em console: navegacao invertida/fantasma), entao ficam so na
+//    sonda de diagnostico como conferencia;
+//  * X201 O202 Quadrado203 L1 205 R1 206 e Touchpad244: IDs de acao
+//    lidos no grupo 0 (X/Touchpad/L1+Direita provados em console);
 //  * fallback fisico: Quadrado=22 (JUMP).
 // Leituras por estado (nao so JUST_PRESSED, que o jogo pode consumir
 // antes do nosso tick em builds antigos) com bordas detectadas por nos
@@ -126,14 +125,15 @@ struct Buttons {
 
 Buttons ReadButtons() {
     Buttons b;
-    // Direcoes SOMENTE pelos IDs frontend (187-190): sao os que os
-    // botoes do D-Pad disparam no grupo 0. Os IDs script-pad 232-235
-    // nao sao lidos - em console eles se comportaram como eixos do
-    // analogico (navegacao invertida/fantasma).
-    b.up       = PressedCtl(kCtrlUp);
-    b.down     = PressedCtl(kCtrlDown);
-    b.left     = PressedCtl(kCtrlLeft);
-    b.right    = PressedCtl(kCtrlRight);
+    // Direcoes pelos IDs script-pad (232-235): nesta build 1.05 o
+    // D-Pad fisico do grupo 0 dispara ESTES ids. Os frontend 187-190
+    // sao derivados dos eixos do analogico (navegacao invertida/
+    // fantasma em console) e ficam fora da navegacao; seguem sendo
+    // sondados pelo diagnostico para conferencia em tela/log.
+    b.up       = PressedCtl(kCtrlPadUp);
+    b.down     = PressedCtl(kCtrlPadDown);
+    b.left     = PressedCtl(kCtrlPadLeft);
+    b.right    = PressedCtl(kCtrlPadRight);
     b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
     b.cancel   = PressedCtl(kCtrlCancel); // so o O (202); ver nota sobre o ID 79
     b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
@@ -221,6 +221,11 @@ constexpr int kProbeIdCount = static_cast<int>(sizeof(kProbeIds) / sizeof(kProbe
 ProbeCell g_probe[kProbeIdCount][4]; // [id][grupo 0/2 x normal/disabled]
 uint32_t g_probe_lines = 0;
 uint32_t g_probe_ax_frame = 0;
+// Espelho das ultimas transicoes para o diagnostico NA TELA (o usuario
+// le os numeros direto da tela, sem precisar extrair o arquivo de log).
+char g_probe_ring[8][64]{};
+int  g_probe_ring_next = 0;
+Axes g_last_axes{};
 
 bool ProbePressed(int grp, int var, int id) {
     return var ? PAD::IS_DISABLED_CONTROL_PRESSED(grp, id)
@@ -245,6 +250,12 @@ void ProbeSample(const Axes& a) {
                                   now ? 1 : 0, open, (double)a.fx, (double)a.fy);
                     c.last_frame = f;
                     ++g_probe_lines;
+                    std::snprintf(g_probe_ring[g_probe_ring_next],
+                                  sizeof(g_probe_ring[g_probe_ring_next]),
+                                  "f%u id%d g%d %s->%d %s", f, id, grp,
+                                  var ? "dis" : "nor", now ? 1 : 0,
+                                  open ? "OPEN" : "closed");
+                    g_probe_ring_next = (g_probe_ring_next + 1) % 8;
                 }
                 c.prev = now;
             }
@@ -306,12 +317,13 @@ void HandleInput() {
     const Buttons now = ReadButtons();
     const Axes axes = ReadAxes();
     ProbeSample(axes);
+    g_last_axes = axes;
     const StickEdges stick = UpdateStickEdges(axes);
     const Buttons edge = {
-        ButtonEdge(now.up, g_prev_buttons.up, kCtrlUp, -1),
-        ButtonEdge(now.down, g_prev_buttons.down, kCtrlDown, -1),
-        ButtonEdge(now.left, g_prev_buttons.left, kCtrlLeft, -1),
-        ButtonEdge(now.right, g_prev_buttons.right, kCtrlRight, -1),
+        ButtonEdge(now.up, g_prev_buttons.up, kCtrlPadUp, -1),
+        ButtonEdge(now.down, g_prev_buttons.down, kCtrlPadDown, -1),
+        ButtonEdge(now.left, g_prev_buttons.left, kCtrlPadLeft, -1),
+        ButtonEdge(now.right, g_prev_buttons.right, kCtrlPadRight, -1),
         ButtonEdge(now.accept, g_prev_buttons.accept, kCtrlAccept, kCtrlCrossGameplay),
         ButtonEdge(now.cancel, g_prev_buttons.cancel, kCtrlCancel, -1),
         ButtonEdge(now.square, g_prev_buttons.square, kCtrlSquare, kCtrlSquareGameplay),
@@ -538,11 +550,49 @@ bool SubmenuLink(const char* label, SubmenuId target, const char* desc) {
     return false;
 }
 
+// Diagnostico de entrada NA TELA (canto superior esquerdo): ultimas
+// transicoes sondadas + eixos atuais + tag da build. Serve para o
+// usuario conferir com os proprios olhos qual ID cada botao dispara
+// (sem precisar extrair arquivo) e para provar que o .prx carregado
+// e' o atual. Desligavel em Definicoes.
+void DrawProbeOverlay() {
+    if (!Features::GetSettings().probe_overlay) return;
+    const float x = 0.015f;
+    const float w = 0.34f;
+    const float line_h = 0.020f;
+    const int lines = 8;
+    const float y0 = 0.02f;
+    const float h = line_h * (lines + 2);
+    DrawRect(x + w * 0.5f, y0 + h * 0.5f, w, h, Color{8, 8, 10, 200});
+
+    char hdr[64]{};
+    std::snprintf(hdr, sizeof(hdr), "DIAG v%s [%s] - aperte os botoes",
+                  Config::kPluginVersionStr, Config::kBuildTag);
+    DrawText(hdr, x + 0.006f, y0 + 0.003f, 0.30f, Color{255, 210, 80, 255}, 0, false, false);
+
+    float y = y0 + line_h;
+    for (int i = 0; i < lines; ++i) {
+        const char* s = g_probe_ring[(g_probe_ring_next + i) % lines];
+        if (*s) {
+            DrawText(s, x + 0.006f, y, 0.26f, Color{220, 220, 220, 255}, 0, false, false);
+        }
+        y += line_h;
+    }
+
+    char ax[96]{};
+    std::snprintf(ax, sizeof(ax), "fx=%+.2f fy=%+.2f lx=%+.2f ly=%+.2f%s",
+                  (double)g_last_axes.fx, (double)g_last_axes.fy,
+                  (double)g_last_axes.lx, (double)g_last_axes.ly,
+                  g_state.IsOpen() ? " OPEN" : "");
+    DrawText(ax, x + 0.006f, y, 0.26f, Color{140, 220, 255, 255}, 0, false, false);
+}
+
 void Tick() {
     HandleInput();
     if (g_state.IsOpen()) {
         Features::RenderMenu();
     }
+    DrawProbeOverlay();
 }
 
 } // namespace MenuUI

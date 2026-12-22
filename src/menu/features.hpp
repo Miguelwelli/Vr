@@ -46,6 +46,7 @@ struct Settings {
 
     // Menu
     bool menu_sound = true;
+    bool probe_overlay = true; // diagnostico de entrada desenhado na tela
 };
 
 Settings& GetSettings();

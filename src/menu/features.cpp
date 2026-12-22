@@ -534,6 +534,8 @@ void RenderSettingsMenu() {
                        "Touchpad e L1+Direita sempre abrem; aqui vai o atalho extra.");
 
     MenuUI::Toggle("Sons do Menu", g_settings.menu_sound);
+    MenuUI::Toggle("Diagnostico de Botoes (tela)", g_settings.probe_overlay,
+                   "Mostra na tela os IDs de controle disparados, para conferencia.");
 
     if (MenuUI::Option("Resetar Todas as Mods")) {
         ResetAll();
@@ -623,9 +625,11 @@ void ResetAll() {
     const Natives::Player player = PLAYER::PLAYER_ID();
     const Natives::Ped ped       = PLAYER::PLAYER_PED_ID();
 
-    const bool menu_sound = g_settings.menu_sound; // a preferencia de som fica
+    const bool menu_sound = g_settings.menu_sound; // preferencias de UI ficam
+    const bool probe_overlay = g_settings.probe_overlay;
     g_settings = Settings{};
     g_settings.menu_sound = menu_sound;
+    g_settings.probe_overlay = probe_overlay;
     g_pending_model = 0;
     g_teleport_gun_armed = true;
 
