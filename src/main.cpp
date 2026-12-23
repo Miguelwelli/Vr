@@ -133,30 +133,24 @@ bool IsTargetTitle(const char* title_id) {
     return false;
 }
 
-// "01.05" e "1.05" sao a mesma versao: compara ignorando um zero inicial.
-bool VersionMatchesOne(const char* version, const char* target) {
-    const char* v = version;
-    const char* t = target;
-    if (*v == '0') ++v;
-    if (*t == '0') ++t;
-    return std::strcmp(v, t) == 0;
-}
-
-bool VersionMatches(const char* version) {
-    if (!version || !*version) return true; // desconhecida: validacao da tabela decide
-    for (const char* target : Config::kTargetGameVersions) {
-        if (VersionMatchesOne(version, target)) return true;
-    }
-    return false;
-}
-
-// 105 / 137 / 0 conforme a string de versao detectada (pro crossmap).
+// 105 / 137 / 138 / 0 conforme a string de versao detectada.
+// ATENCAO: pacotes de update na cena gravam a versao como "13.37" /
+// "13.38" (provado em log de console) - por isso os matches "3.38"
+// e "3.37" abaixo (e nao so' "01.38"/"1.38").
 int ParseVersion100x(const char* version) {
     if (!version || !*version) return 0;
-    if (std::strstr(version, "01.38") || std::strstr(version, "1.38")) return 138;
-    if (std::strstr(version, "01.37") || std::strstr(version, "1.37")) return 137;
+    if (std::strstr(version, "3.38") || std::strstr(version, "1.38")) return 138;
+    if (std::strstr(version, "3.37") || std::strstr(version, "1.37")) return 137;
     if (std::strstr(version, "01.05") || std::strstr(version, "1.05")) return 105;
     return 0;
+}
+
+// Versoes com suporte completo (crossmap ou day-1). As demais sao
+// tentadas mesmo assim, com aviso no log - a validacao decide.
+bool VersionSupported(const char* version) {
+    if (!version || !*version) return true; // desconhecida: validacao decide
+    const int p = ParseVersion100x(version);
+    return p == 105 || p == 138;
 }
 
 bool ContainsInNonExecutableRange(const RangeSet& ranges, uintptr_t addr, size_t len) {
@@ -310,6 +304,19 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
         if (CandidateIsUsable(cand, mem, "varredura-lea")) return cand;
     }
 
+    // 3) Caca direta a estrutura (builds 1.37+: a geracao por LEA pode
+    //    nao casar nada, ou hashes/handlers ofuscados reprovam a sonda
+    //    estrita). Estrutura plausivel alimenta o diagnostico salted;
+    //    se o caminho estrito aceitar, e' a tabela de verdade.
+    const uintptr_t weak = HuntWeakNativeTable(ranges, mem);
+    if (weak != 0) {
+        Platform::Log("varredura fraca: estrutura de tabela em 0x%llX",
+                      static_cast<unsigned long long>(weak));
+        if (CandidateIsUsable(weak, mem, "varredura-fraca")) return weak;
+        g_saw_salted_candidate = true;
+        LogSaltedSample(weak, mem);
+    }
+
     Platform::Log("nenhuma tabela de natives valida encontrada");
     return 0;
 }
@@ -389,7 +396,7 @@ void* InitWorker(void*) {
         Platform::Log("titulo %s nao suportado - encerrando sem hook", proc.title_id);
         return nullptr;
     }
-    if (proc.ok && !VersionMatches(proc.version)) {
+    if (proc.ok && !VersionSupported(proc.version)) {
         // Fora das versoes testadas: tenta mesmo assim - a varredura e
         // a validacao completa de hashes (com crossmap por versao)
         // decidem se esta build serve, sem instalar nada as cegas.

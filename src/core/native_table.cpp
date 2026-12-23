@@ -147,3 +147,80 @@ bool FindNativeSlot(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash
     }
     return false;
 }
+
+namespace {
+
+uint32_t NodeEntryCount(const ScrNativeRegistration* node) {
+    const uint64_t raw = node->num_entries | (static_cast<uint64_t>(node->reserved) << 32);
+    return raw <= 0xFFu ? static_cast<uint32_t>(raw) : (node->num_entries & 0xFFu);
+}
+
+bool NodeWeakOk(uintptr_t node_addr, const MemoryAccess& mem, uint32_t* count_out) {
+    if (!NodeAddressSane(node_addr, mem)) return false;
+    const ScrNativeRegistration* node = NodeAt(node_addr);
+    const uint32_t count = NodeEntryCount(node);
+    if (count == 0 || count > static_cast<uint32_t>(kMaxEntriesPerNode)) return false;
+    const uintptr_t next = static_cast<uintptr_t>(node->next_registration);
+    if (next != 0 && !NodeAddressSane(next, mem)) return false;
+    if (count_out) *count_out = count;
+    return true;
+}
+
+} // namespace
+
+WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& mem) {
+    WeakTableStats stats;
+    if (!TableReadable(table_addr, mem)) return stats;
+
+    const uintptr_t* buckets = reinterpret_cast<const uintptr_t*>(table_addr);
+    for (int b = 0; b < kBucketCount; ++b) {
+        uintptr_t node_addr = buckets[b];
+        if (node_addr == 0) continue;
+        ++stats.buckets_non_null;
+        for (int depth = 0; depth < kMaxChainDepth && node_addr != 0; ++depth) {
+            uint32_t count = 0;
+            if (!NodeWeakOk(node_addr, mem, &count)) {
+                ++stats.nodes_bad;
+                break;
+            }
+            ++stats.nodes_ok;
+            stats.entries_est += static_cast<int>(count);
+            node_addr = static_cast<uintptr_t>(NodeAt(node_addr)->next_registration);
+        }
+        if (node_addr != 0) ++stats.nodes_bad; // cadeia longa demais / ciclo
+    }
+    return stats;
+}
+
+uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
+    // Builds novas (1.37+): a geracao de candidatos por LEA/MOV pode
+    // nao casar nada e a validacao estrita reprova tudo se
+    // hashes/handlers forem ofuscados. Aqui cacamos a ESTRUTURA
+    // (256 ponteiros p/ nos com num_entries plausivel) direto nos
+    // segmentos - independe de codificacao de instrucoes.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int r = 0; r < ranges.count; ++r) {
+            const MemoryRange& range = ranges.ranges[r];
+            if (range.size < sizeof(uintptr_t) * 256) continue;
+            if (pass == 0 && range.executable) continue;  // dados primeiro
+            if (pass == 1 && !range.executable) continue;
+            const uintptr_t* words = reinterpret_cast<const uintptr_t*>(range.base);
+            const size_t slots = range.size / sizeof(uintptr_t) - 256;
+            for (size_t s = 0; s < slots; ++s) {
+                bool ok = true;
+                for (int b = 0; b < 8; ++b) {
+                    const uintptr_t p = words[s + b];
+                    if (p == 0 || (p % 8) != 0 || p < 0x10000ull || p >= (1ull << 47)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok) continue;
+                const uintptr_t cand = range.base + s * sizeof(uintptr_t);
+                if (!mem.CanRead(cand, sizeof(uintptr_t) * 256)) continue;
+                if (InspectNativeTableWeak(cand, mem).Plausible()) return cand;
+            }
+        }
+    }
+    return 0;
+}

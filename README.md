@@ -43,9 +43,9 @@ Veja [Compilando](#compilando) abaixo.
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
 4. Abra o GTA V (versão **01.05 ou 01.38**) e entre no **Modo História**.
-5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.1: plugin carregado.
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.2: plugin carregado.
    Procurando tabela de natives..."* e, ao terminar,
-   *"GTAV_Menu_105 v1.06.1 carregado (CUSA00411 01.38)! Aperte o Touchpad p/ abrir o menu."*
+   *"GTAV_Menu_105 v1.06.2 carregado (CUSA00411 01.38)! Aperte o Touchpad p/ abrir o menu."*
 6. **Aperte o Touchpad** (ou segure **L1** e aperte **Direita**) para abrir/fechar o menu.
 
 ### Controles
@@ -56,7 +56,7 @@ Veja [Compilando](#compilando) abaixo.
 | Confirmar / ligar-desligar | **X** |
 | Ajustar lista | **Esquerda / Direita** |
 | Voltar / sair | **O** |
-| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `g138` = build atual; desligável em Definições) |
+| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `fx105` = build atual; desligável em Definições) |
 
 > Enquanto o menu está aberto, os controles do personagem são
 > desabilitados (ele não anda/luta atrás do menu) e voltam ao fechar.

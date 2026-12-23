@@ -23,12 +23,12 @@ namespace Config {
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
 inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 01.05/01.38 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010601u; // 1.06.01 no formato GoldHEN
-inline constexpr const char* kPluginVersionStr = "1.06.1";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010602u; // 1.06.01 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.06.2";
 // Tag unica desta build: aparece em TODA notificacao de carregamento
 // e no diagnostico de tela. Se essa tag nao aparecer, o .prx testado
 // e' antigo (copia duplicada ou nao substituida).
-inline constexpr const char* kBuildTag = "g138";
+inline constexpr const char* kBuildTag = "fx105";
 
 // Texto curto exibido na notificacao de carregamento.
 inline constexpr const char* kOpenHint = "Aperte o Touchpad p/ abrir o menu.";

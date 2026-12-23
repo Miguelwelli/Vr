@@ -12,11 +12,12 @@ namespace MenuUI {
 namespace {
 
 // IDs de controle no PS4 (grupo 0), mapeamento auditado em console:
-//  * Direcoes do D-Pad: script-pad 232-235 E frontend 187-190 (OR).
-//    Na 01.05 o D-Pad dispara script-pad e os frontend derivam dos
-//    eixos; em builds novas (1.37+, padrao dos menus verificados em
-//    console) e' o contrario. Ler os dois + debounce/travas cobre os
-//    dois mundos;
+//  * Direcoes do D-Pad POR VERSAO (provado no log de console 01.05):
+//    01.05 -> script-pad 232-235 (la os frontend 187-190 derivam dos
+//    eixos do analogico: 187+203+244 acendem juntos ao empurrar pra
+//    baixo); 01.38+ -> frontend 187-190 (padrao dos menus verificados);
+//  * NOTA 01.05: empurrar o analogico pra baixo tambem acende o
+//    touchpad (244) no jogo - navegar com os BOTOES do D-Pad;
 //  * X201 O202 Quadrado203 L1 205 R1 206 e Touchpad244: IDs de acao
 //    lidos no grupo 0 (X/Touchpad/L1+Direita provados em console);
 //  * fallback fisico: Quadrado=22 (JUMP).
@@ -123,14 +124,18 @@ struct Buttons {
     bool l1 = false, r1 = false, touchpad = false;
 };
 
+// Fonte das direcoes conforme a versao detectada (setado por frame).
+bool g_use_script = true;
+bool g_use_front  = true;
+
 Buttons ReadButtons() {
     Buttons b;
-    // Direcoes: script-pad (232-235) OU frontend (187-190) - ver a
-    // nota de mapeamento no topo do arquivo (01.05 vs 1.37+).
-    b.up       = AnyPressed2(kCtrlPadUp, kCtrlUp);
-    b.down     = AnyPressed2(kCtrlPadDown, kCtrlDown);
-    b.left     = AnyPressed2(kCtrlPadLeft, kCtrlLeft);
-    b.right    = AnyPressed2(kCtrlPadRight, kCtrlRight);
+    // Direcoes conforme g_use_script/g_use_front (setado por versao
+    // em HandleInput) - ver a nota de mapeamento no topo do arquivo.
+    b.up       = (g_use_script && PressedCtl(kCtrlPadUp)) || (g_use_front && PressedCtl(kCtrlUp));
+    b.down     = (g_use_script && PressedCtl(kCtrlPadDown)) || (g_use_front && PressedCtl(kCtrlDown));
+    b.left     = (g_use_script && PressedCtl(kCtrlPadLeft)) || (g_use_front && PressedCtl(kCtrlLeft));
+    b.right    = (g_use_script && PressedCtl(kCtrlPadRight)) || (g_use_front && PressedCtl(kCtrlRight));
     b.accept   = AnyPressed2(kCtrlAccept, kCtrlCrossGameplay);
     b.cancel   = PressedCtl(kCtrlCancel); // so o O (202); ver nota sobre o ID 79
     b.square   = AnyPressed2(kCtrlSquare, kCtrlSquareGameplay);
@@ -223,6 +228,7 @@ uint32_t g_probe_ax_frame = 0;
 char g_probe_ring[12][72]{};
 int  g_probe_ring_next = 0;
 Axes g_last_axes{};
+
 
 // Protecao do toggle (v1.05.8): confirmacao de pressao do touchpad e
 // cooldown entre abre/fecha, contra vazamento de borda do analogico.
@@ -321,6 +327,13 @@ void HandleInput() {
     // sonda de diagnostico e bordas; abrir/fechar e' decidido sobre
     // esse snapshot, e a navegacao por analogico so e' consumida com
     // o menu aberto (nada vaza para o toggle).
+    // Fonte das direcoes por versao: 01.05 -> script-pad (o frontend
+    // la' e' eixo de analogico); 01.38 -> frontend (padrao verificado);
+    // desconhecida/137 -> os dois (diagnostico).
+    const int ver = Natives::Invoker::DetectedVersion();
+    g_use_script = (ver == 105 || ver == 0);
+    g_use_front  = (ver == 138 || ver == 0);
+
     const Buttons now = ReadButtons();
     const Axes axes = ReadAxes();
     ProbeSample(axes);

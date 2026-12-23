@@ -62,6 +62,29 @@ TableStats InspectNativeTable(uintptr_t table_addr, const MemoryAccess& mem);
 // nenhum invalido - sinal forte o bastante para InspectNativeTable.
 bool ProbeNativeTable(uintptr_t table_addr, const MemoryAccess& mem);
 
+// Estrutura "fraca" de tabela: so' forma (buckets nao-nulos, nos
+// legiveis com num_entries em [1,7] e cadeia sana), sem conferir
+// hash-vs-bucket nem handler executavel. Localiza a tabela em builds
+// onde hashes/handlers sao ofuscados/randomizados (caminho de
+// diagnostico); a validacao estrita continua decidindo o uso.
+struct WeakTableStats {
+    int buckets_non_null = 0;
+    int nodes_ok = 0;
+    int nodes_bad = 0;
+    int entries_est = 0;
+    bool Plausible() const {
+        return buckets_non_null >= 200 && nodes_ok >= 200 &&
+               nodes_bad * 10 <= nodes_ok + nodes_bad;
+    }
+};
+
+WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& mem);
+
+// Caca direta a estrutura da tabela nos segmentos do modulo
+// (passo 8 com pre-filtro barato). Retorna o endereco da primeira
+// estrutura plausivel ou 0.
+uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem);
+
 // Procura o handler de um hash seguindo a cadeia do bucket correto,
 // com todas as mesmas verificacoes de seguranca.
 NativeHandlerFn FindNativeHandler(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash);
