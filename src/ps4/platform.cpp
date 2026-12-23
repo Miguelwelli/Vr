@@ -59,7 +59,32 @@ RangeSet GetMainModuleRanges(uint64_t proc_base) {
         if (sceKernelGetModuleInfoFromAddr(reinterpret_cast<void*>(base), 0, &info_ex) == 0) {
             RangeSet ranges = RangesFromSegmentList(info_ex.segmentInfo, info_ex.segmentCount,
                                                     sizeof(OrbisKernelModuleSegmentInfo));
-            if (ranges.ContainsExecutable(base)) return ranges;
+            if (ranges.ContainsExecutable(base)) {
+                // Junta os PT_LOAD do ELF: p_memsz inclui a BSS alem do
+                // tamanho de arquivo que o module-info reporta - a
+                // tabela pode morar nessa cauda (causa provavel de
+                // "tabela nao encontrada" em builds mais novas).
+                alignas(8) uint8_t header_copy[0x1000]{};
+                std::memcpy(header_copy, reinterpret_cast<const uint8_t*>(base),
+                            sizeof(header_copy));
+                RangeSet elf_ranges;
+                if (ParseElfLoadSegments(header_copy, sizeof(header_copy), base, elf_ranges) > 0) {
+                    for (int i = 0; i < elf_ranges.count; ++i) {
+                        const MemoryRange& er = elf_ranges.ranges[i];
+                        bool dup = false;
+                        for (int j = 0; j < ranges.count; ++j) {
+                            if (ranges.ranges[j].base == er.base &&
+                                ranges.ranges[j].size == er.size &&
+                                ranges.ranges[j].executable == er.executable) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) ranges.Add(er.base, er.size, er.executable);
+                    }
+                }
+                return ranges;
+            }
         }
 
         // 2) Program headers PT_LOAD do ELF em memoria (base do GoldHEN).

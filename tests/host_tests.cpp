@@ -217,6 +217,37 @@ static void TestHuntIndirect() {
     CHECK(diag.buckets_non_null == 256 && diag.nodes_seen == 256 && diag.bad_count == 0 &&
               diag.bad_hash == 0 && diag.bad_handler == 0,
           "diagnostico limpo na tabela boa");
+
+    // Melhor candidato reportado pelas cacas (diagnostico).
+    uintptr_t best_addr = 0;
+    WeakTableStats best_stats;
+    CHECK(HuntIndirectNativeTable(mod_ranges, mem, &best_addr, &best_stats) == heap_table &&
+              best_addr == heap_table && best_stats.Plausible(),
+          "caca indireta reporta o melhor candidato");
+    best_addr = 0;
+    CHECK(HuntWeakNativeTable(mod_ranges, mem, &best_addr, &best_stats) == 0 && best_addr == 0,
+          "caca direta sem candidato reporta melhor=0");
+
+    // Busca leniente: acha entry bom num no cujo outro entry e' invalido,
+    // enquanto a validacao estrita reprova o no inteiro.
+    {
+        const uintptr_t node9 = buckets[9];
+        auto* nd = reinterpret_cast<ScrNativeRegistration*>(node9);
+        const uint64_t wanted_hash = (0xAAULL << 56) | 9ULL; // byte baixo 9
+        nd->num_entries = 2;
+        nd->handlers[0] = reinterpret_cast<NativeHandlerFn>(
+            reinterpret_cast<uintptr_t>(g_data)); // handler fora do .text
+        nd->hashes[1] = wanted_hash;
+        nd->handlers[1] = reinterpret_cast<NativeHandlerFn>(FakeHandlerAddr(3));
+        CHECK(ValidateRegistrationNode(node9, 9, mem) == -1,
+              "estrita rejeita no com entry ruim");
+        uintptr_t found = 0;
+        CHECK(FindHandlerLenient(heap_table, mem, wanted_hash, &found) &&
+                  found == FakeHandlerAddr(3),
+              "leniente acha entry bom no mesmo no");
+        CHECK(!FindHandlerLenient(heap_table, mem, 0xDEAD000000000009ULL, &found),
+              "leniente rejeita hash ausente");
+    }
 }
 
 static void TestElfSegments() {

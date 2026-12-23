@@ -43,9 +43,9 @@ Veja [Compilando](#compilando) abaixo.
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
 4. Abra o GTA V (versão **01.05 ou 01.38**) e entre no **Modo História**.
-5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.4: plugin carregado.
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.5: plugin carregado.
    Procurando tabela de natives..."* e, ao terminar,
-   *"GTAV_Menu_105 v1.06.4 carregado (CUSA00411 01.38)! Aperte o Touchpad p/ abrir o menu."*
+   *"GTAV_Menu_105 v1.06.5 carregado (CUSA00411 01.38)! Aperte o Touchpad p/ abrir o menu."*
 6. **Aperte o Touchpad** (ou segure **L1** e aperte **Direita**) para abrir/fechar o menu.
 
 ### Controles
@@ -56,7 +56,7 @@ Veja [Compilando](#compilando) abaixo.
 | Confirmar / ligar-desligar | **X** |
 | Ajustar lista | **Esquerda / Direita** |
 | Voltar / sair | **O** |
-| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `auto1` = build atual; desligável em Definições) |
+| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `scan5` = build atual; desligável em Definições) |
 
 > Enquanto o menu está aberto, os controles do personagem são
 > desabilitados (ele não anda/luta atrás do menu) e voltam ao fechar.
@@ -151,7 +151,8 @@ e compila o `.prx` a cada push/pull request.
 |---|---|
 | Nenhuma notificação ao abrir o GTA | Plugin Loader ligado? `.prx` em `/data/GoldHEN/plugins/`? Seção do `plugins.ini` com o Title ID **exato** da sua cópia? GoldHEN reativado após ligar o PS4? |
 | Notificação "hashes desta versão não são reconhecidos" | A tabela foi encontrada, mas esta build usa hashes randomizados sem crossmap ainda (ex.: **01.37**; a **01.38** já vem com crossmap). Na 01.37, envie o log `/data/GoldHEN/gtav_menu105.log` (linhas "amostra de hashes"). |
-| Notificação "não localizei a tabela de natives" | Nenhuma estratégia de localização achou a tabela (padrões, referências RIP/movabs diretas e indiretas, caça direta/indireta pela estrutura). Envie o **trecho final** do log `/data/GoldHEN/gtav_menu105.log` (depois do último `plugin_load [auto1]`): as linhas `diag (...)` e `referencias unicas` mostram onde falhou. |
+| Notificação "não localizei a tabela de natives" | Nenhuma estratégia de localização achou a tabela (padrões, referências RIP/movabs diretas e indiretas, caça direta/indireta pela estrutura). Envie o **trecho final** do log `/data/GoldHEN/gtav_menu105.log` (depois do último `plugin_load [scan5]`): as linhas `diag (...)` e `referencias unicas` mostram onde falhou. |
+| Notificação "tabela localizada, mas não validada" | Uma estrutura de tabela foi achada, mas a validação estrita rejeitou. As linhas `diag`, `melhor candidato fraco` e `tick lenient` no log mostram o motivo — envie o trecho final do log. |
 | Notificação "não localizei a tabela de natives" | Envie o conteúdo de `/data/GoldHEN/gtav_menu105.log`. As linhas `candidato (...) aceitavel=0/1` mostram o que foi encontrado. |
 | Menu não abre | Você está no Modo História com o mundo carregado? Aperte o **Touchpad** uma vez (não segure — aperte e solte). Dá para trocar a tecla em Definições. |
 | Jogo fecha (crash) ao abrir | Desabilite a linha do plugin no `plugins.ini` e reabra o jogo: se parar, mande o log. Nunca jogue online para "testar". |

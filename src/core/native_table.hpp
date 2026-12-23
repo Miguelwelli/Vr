@@ -82,8 +82,11 @@ WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& 
 
 // Caca direta a estrutura da tabela nos segmentos do modulo
 // (passo 8 com pre-filtro barato). Retorna o endereco da primeira
-// estrutura plausivel ou 0.
-uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem);
+// estrutura plausivel ou 0. Se best_addr_out/best_stats_out forem
+// passados, recebem o melhor candidato fraco visto (diagnostico).
+uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem,
+                              uintptr_t* best_addr_out = nullptr,
+                              WeakTableStats* best_stats_out = nullptr);
 
 // Teste rapido: pelo menos 6 dos 8 primeiros buckets apontam para
 // nos "fracos" plausiveis (legiveis, num_entries em [1,7]). Serve de
@@ -93,8 +96,19 @@ bool TableQuickWeakOk(uintptr_t table_addr, const MemoryAccess& mem);
 // Caca indireta: varre os qwords dos segmentos do modulo atras de
 // ponteiros para arrays de buckets (variavel global ponteiro p/
 // tabela, ou array alocado no heap do jogo). Retorna o endereco do
-// array de buckets da primeira estrutura plausivel ou 0.
-uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem);
+// array de buckets da primeira estrutura plausivel ou 0. Reporta o
+// melhor candidato fraco nos params opcionais (diagnostico).
+uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem,
+                                  uintptr_t* best_addr_out = nullptr,
+                                  WeakTableStats* best_stats_out = nullptr);
+
+// Busca leniente de handler (diagnostico): segue a cadeia do bucket
+// aceitando nos apenas com leitura/contagem/proximo sanos, ignorando
+// a validacao dos OUTROS entries do no. Se o hash procurado existir
+// com handler executavel, prova que a tabela e' real mesmo quando a
+// validacao estrita reprova o conjunto.
+bool FindHandlerLenient(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash,
+                        uintptr_t* handler_out);
 
 // Diagnostico detalhado de um candidato: conta nos por classe de
 // falha (contagem invalida, proximo ilegivel, hash fora do bucket,

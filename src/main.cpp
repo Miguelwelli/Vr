@@ -211,6 +211,7 @@ int CountResolvedNatives(uintptr_t table, const MemoryAccess& mem) {
 // tabela estruturalmente valida, mas hashes criticos day-1 ausentes.
 bool g_saw_salted_candidate = false;
 bool g_last_candidate_salted = false; // o ultimo candidato era tabela real com hashes salted?
+bool g_saw_weak_candidate = false;    // alguma caca achou estrutura de tabela (mas nao validou)?
 
 void LogSaltedSample(uintptr_t table, const MemoryAccess& mem) {
     static bool logged = false;
@@ -307,6 +308,7 @@ struct PtrVec {
 // Testa um candidato localizado pela estrutura fraca: valida no
 // estrito, diagnostica o motivo da rejeicao e guarda amostra no log.
 bool TryWeakCandidate(uintptr_t cand, const MemoryAccess& mem, const char* origin) {
+    g_saw_weak_candidate = true;
     Platform::Log("estrutura de tabela (%s) em 0x%llX", origin,
                   static_cast<unsigned long long>(cand));
     if (CandidateIsUsable(cand, mem, origin)) return true;
@@ -315,6 +317,11 @@ bool TryWeakCandidate(uintptr_t cand, const MemoryAccess& mem, const char* origi
     Platform::Log("  diag (%s): buckets=%d nos=%d countInv=%d nextInv=%d hashForaBucket=%d handlerInv=%d ilegiveis=%d",
                   origin, diag.buckets_non_null, diag.nodes_seen, diag.bad_count,
                   diag.bad_next, diag.bad_hash, diag.bad_handler, diag.bad_unreadable);
+    uintptr_t tick_handler = 0;
+    if (FindHandlerLenient(cand, mem, Config::kTickNativeHash, &tick_handler)) {
+        Platform::Log("  tick lenient (%s): IS_PLAYER_ONLINE handler=0x%llX (tabela real; validacao estrita falhou)",
+                      origin, static_cast<unsigned long long>(tick_handler));
+    }
     LogSaltedSample(cand, mem);
     return false;
 }
@@ -354,11 +361,6 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
     //    reg,imm64 (REX.W/WB B8+rd) com alvo dentro do modulo.
     //    Coleta -> ordena -> deduplica -> testa direto (sonda estrita)
     //    e indireto (alvo e' variavel ponteiro p/ os buckets).
-    uintptr_t mod_lo = ~(uintptr_t)0, mod_hi = 0;
-    for (int i = 0; i < ranges.count; ++i) {
-        if (ranges.ranges[i].base < mod_lo) mod_lo = ranges.ranges[i].base;
-        if (ranges.ranges[i].End() > mod_hi) mod_hi = ranges.ranges[i].End();
-    }
     Platform::Log("padroes falharam; coletando referencias RIP/movabs no .text (0x%llX bytes)...",
                   static_cast<unsigned long long>(text->size));
     PtrVec targets;
@@ -371,12 +373,12 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
         if ((b0 == 0x48 || b0 == 0x4C) && (b1 == 0x8D || b1 == 0x8B)) {
             if ((code[i + 2] & 0xC7) != 0x05) continue; // mod=00, rm=101
             const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
-            if (cand >= mod_lo && cand < mod_hi) targets.Push(cand);
+            if (cand >= 0x10000ull && cand < (1ull << 47)) targets.Push(cand);
         } else if ((b0 == 0x48 || b0 == 0x49) && (b1 & 0xF8) == 0xB8) {
             uint64_t imm = 0;
             std::memcpy(&imm, code + i + 2, sizeof(imm));
             const uintptr_t cand = static_cast<uintptr_t>(imm);
-            if (cand >= mod_lo && cand < mod_hi) targets.Push(cand);
+            if (cand >= 0x10000ull && cand < (1ull << 47)) targets.Push(cand);
         }
     }
     targets.SortUnique();
@@ -419,15 +421,29 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
 
     // 3) Caca direta a estrutura nos segmentos (builds 1.37+: a
     //    geracao por LEA pode nao casar nada, ou o acesso e' indireto).
-    const uintptr_t weak = HuntWeakNativeTable(ranges, mem);
+    uintptr_t best_addr = 0;
+    WeakTableStats best_stats;
+    const uintptr_t weak = HuntWeakNativeTable(ranges, mem, &best_addr, &best_stats);
     if (weak != 0 && TryWeakCandidate(weak, mem, "varredura-fraca")) return weak;
     if (g_saw_salted_candidate) return 0;
+    if (weak == 0 && best_addr != 0) {
+        Platform::Log("melhor candidato fraco (direta): 0x%llX buckets=%d nos_ok=%d nos_bad=%d entries~%d",
+                      static_cast<unsigned long long>(best_addr), best_stats.buckets_non_null,
+                      best_stats.nodes_ok, best_stats.nodes_bad, best_stats.entries_est);
+    }
 
     // 4) Caca indireta: ponteiros nos segmentos apontando para o
     //    array de buckets (heap/BSS fora dos tamanhos reportados).
-    const uintptr_t indirect_table = HuntIndirectNativeTable(ranges, mem);
+    best_addr = 0;
+    best_stats = WeakTableStats{};
+    const uintptr_t indirect_table = HuntIndirectNativeTable(ranges, mem, &best_addr, &best_stats);
     if (indirect_table != 0 && TryWeakCandidate(indirect_table, mem, "caca-indireta")) {
         return indirect_table;
+    }
+    if (indirect_table == 0 && best_addr != 0) {
+        Platform::Log("melhor candidato fraco (indireta): 0x%llX buckets=%d nos_ok=%d nos_bad=%d entries~%d",
+                      static_cast<unsigned long long>(best_addr), best_stats.buckets_non_null,
+                      best_stats.nodes_ok, best_stats.nodes_bad, best_stats.entries_est);
     }
 
     Platform::Log("nenhuma tabela de natives valida encontrada");
@@ -533,6 +549,10 @@ void* InitWorker(void*) {
             Platform::Log("tabela localizada, hashes desconhecidos nesta build - encerrando buscas");
             break;
         }
+        if (g_saw_weak_candidate && attempt >= 1) {
+            Platform::Log("estrutura de tabela localizada mas nao validada em 2 tentativas - encerrando buscas (ver diag/melhor candidato no log)");
+            break;
+        }
         Platform::Log("tentativa %d/%d: tabela ainda nao valida, aguardando...",
                       attempt + 1, Config::kMaxInitAttempts);
         Platform::SleepMs(Config::kRetryDelayMs);
@@ -541,6 +561,10 @@ void* InitWorker(void*) {
         if (g_saw_salted_candidate) {
             Platform::Log("tabela valida, hashes nao-day-1: crossmap desta build necessario");
             Platform::Notify("%s: tabela encontrada, mas os hashes desta versao\nnao sao reconhecidos ainda. Veja gtav_menu105.log.",
+                             Config::kPluginName);
+        } else if (g_saw_weak_candidate) {
+            Platform::Log("tabela localizada mas nao validada: ver linhas diag/melhor candidato/tick lenient no log");
+            Platform::Notify("%s: tabela localizada, mas nao validada.\nVeja as linhas diag no gtav_menu105.log.",
                              Config::kPluginName);
         } else {
             Platform::Notify("%s: nao localizei a tabela de natives.\nVeja gtav_menu105.log no GoldHEN.",

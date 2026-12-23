@@ -167,6 +167,17 @@ bool NodeWeakOk(uintptr_t node_addr, const MemoryAccess& mem, uint32_t* count_ou
     return true;
 }
 
+void NoteBest(uintptr_t cand, const WeakTableStats& st,
+              uintptr_t* best_addr, WeakTableStats* best_stats) {
+    if (!best_addr || !best_stats) return;
+    if (*best_addr == 0 || st.nodes_ok > best_stats->nodes_ok ||
+        (st.nodes_ok == best_stats->nodes_ok &&
+         st.buckets_non_null > best_stats->buckets_non_null)) {
+        *best_addr = cand;
+        *best_stats = st;
+    }
+}
+
 } // namespace
 
 WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& mem) {
@@ -193,7 +204,10 @@ WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& 
     return stats;
 }
 
-uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
+uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem,
+                              uintptr_t* best_addr_out, WeakTableStats* best_stats_out) {
+    if (best_addr_out) *best_addr_out = 0;
+    if (best_stats_out) *best_stats_out = WeakTableStats{};
     // Builds novas (1.37+): a geracao de candidatos por LEA/MOV pode
     // nao casar nada e a validacao estrita reprova tudo se
     // hashes/handlers forem ofuscados. Aqui cacamos a ESTRUTURA
@@ -221,7 +235,9 @@ uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
                 if (plausible < 6) continue;
                 const uintptr_t cand = range.base + s * sizeof(uintptr_t);
                 if (!mem.CanRead(cand, sizeof(uintptr_t) * 256)) continue;
-                if (InspectNativeTableWeak(cand, mem).Plausible()) return cand;
+                const WeakTableStats st = InspectNativeTableWeak(cand, mem);
+                NoteBest(cand, st, best_addr_out, best_stats_out);
+                if (st.Plausible()) return cand;
             }
         }
     }
@@ -252,7 +268,10 @@ bool TableQuickWeakOk(uintptr_t table_addr, const MemoryAccess& mem) {
     return ok >= 6;
 }
 
-uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
+uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem,
+                                  uintptr_t* best_addr_out, WeakTableStats* best_stats_out) {
+    if (best_addr_out) *best_addr_out = 0;
+    if (best_stats_out) *best_stats_out = WeakTableStats{};
     // Builds onde o array de buckets fica no heap (ou em BSS fora dos
     // tamanhos de segmento reportados): quem aponta para ele e' uma
     // variavel global nos segmentos do modulo. Coletamos todos os
@@ -296,7 +315,9 @@ uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& me
         for (size_t i = 0; i < count; ++i) {
             const uintptr_t cand = values[i];
             if (!TableQuickWeakOk(cand, mem)) continue;
-            if (InspectNativeTableWeak(cand, mem).Plausible()) {
+            const WeakTableStats st = InspectNativeTableWeak(cand, mem);
+            NoteBest(cand, st, best_addr_out, best_stats_out);
+            if (st.Plausible()) {
                 std::free(values);
                 return cand;
             }
@@ -351,4 +372,32 @@ TableDiagnosis DiagnoseNativeTable(uintptr_t table_addr, const MemoryAccess& mem
         }
     }
     return diag;
+}
+
+bool FindHandlerLenient(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash,
+                        uintptr_t* handler_out) {
+    if (!TableReadable(table_addr, mem)) return false;
+    const int bucket = static_cast<int>(hash & 0xFFu);
+    const uintptr_t* buckets = reinterpret_cast<const uintptr_t*>(table_addr);
+    uintptr_t node_addr = buckets[bucket];
+    for (int depth = 0; depth < 512 && node_addr != 0; ++depth) {
+        if (!NodeAddressSane(node_addr, mem)) return false;
+        const ScrNativeRegistration* node = NodeAt(node_addr);
+        const uint32_t count = NodeEntryCount(node);
+        if (count == 0 || count > static_cast<uint32_t>(kMaxEntriesPerNode)) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (node->hashes[i] == hash) {
+                const uintptr_t handler = reinterpret_cast<uintptr_t>(node->handlers[i]);
+                if (handler != 0 && mem.CanExecute(handler)) {
+                    if (handler_out) *handler_out = handler;
+                    return true;
+                }
+                return false;
+            }
+        }
+        const uintptr_t next = static_cast<uintptr_t>(node->next_registration);
+        if (next != 0 && !NodeAddressSane(next, mem)) return false;
+        node_addr = next;
+    }
+    return false;
 }
