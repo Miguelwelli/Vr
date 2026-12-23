@@ -23,15 +23,15 @@ namespace Config {
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
 inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 01.05/01.38 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010603u; // 1.06.01 no formato GoldHEN
-inline constexpr const char* kPluginVersionStr = "1.06.3";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010604u; // 1.06.01 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.06.4";
 // Tag unica desta build: aparece em TODA notificacao de carregamento
 // e no diagnostico de tela. Se essa tag nao aparecer, o .prx testado
 // e' antigo (copia duplicada ou nao substituida).
-inline constexpr const char* kBuildTag = "h137";
+inline constexpr const char* kBuildTag = "auto1";
 
 // Texto curto exibido na notificacao de carregamento.
-inline constexpr const char* kOpenHint = "Aperte o Touchpad p/ abrir o menu.";
+inline constexpr const char* kOpenHint = "Menu abre sozinho! Touchpad/L1+Direita reabre; segurar Touchpad fecha.";
 
 // App-versions aceitas do GTA V (string de proc_info.version).
 // 01.05 usa hashes day-1; a 01.38 usa hashes randomizados com

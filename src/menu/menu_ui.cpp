@@ -230,10 +230,10 @@ int  g_probe_ring_next = 0;
 Axes g_last_axes{};
 
 
-// Protecao do toggle (v1.05.8): confirmacao de pressao do touchpad e
-// cooldown entre abre/fecha, contra vazamento de borda do analogico.
-uint32_t g_last_toggle_frame = 0;
-int      g_touchpad_hold = 0;
+// Abertura v1.06.4: o menu abre sozinho no primeiro frame (uma vez
+// por sessao) e o botao de abrir nunca fecha - ver HandleInput.
+bool g_auto_opened = false;
+int  g_touchpad_hold = 0;
 
 bool ProbePressed(int grp, int var, int id) {
     return var ? PAD::IS_DISABLED_CONTROL_PRESSED(grp, id)
@@ -353,37 +353,53 @@ void HandleInput() {
     };
     g_prev_buttons = now;
 
-    // Abertura: Touchpad OU L1+Direita, sempre; Definicoes escolhe
-    // um atalho extra (2/3). Protecoes contra vazamento do analogico
-    // (foto de console v1.05.7: Square+Touchpad acendendo ao empurrar
-    // o analogico):
-    //  - touchpad so conta ao completar 3 frames pressionado
-    //    (spike curto nao abre/fecha);
-    //  - cooldown de 25 frames entre toggles (vibracao nao vira strobe).
-    g_touchpad_hold = now.touchpad ? g_touchpad_hold + 1 : 0;
-    const bool touchpad_fire = (g_touchpad_hold == 3);
-    const bool toggle_cd_ok =
-        (g_state.frame_counter - g_last_toggle_frame) >= 25;
+    // Abertura (v1.06.4): o menu ABRE SOZINHO no primeiro frame do
+    // hook e o botao de abrir NUNCA fecha:
+    //  - Touchpad OU L1+Direita apenas ABREM (se estiver fechado);
+    //  - fechar: O (Circle) na raiz, ou segurar o Touchpad por
+    //    ~0.75s (45 frames) de proposito;
+    //  - o toque do touchpad so conta com o analogico em zona neutra
+    //    (na 01.05 empurrar o stick pra baixo tambem acende o 244:
+    //    sem essa trava, o stick abria/fechava o menu sozinho);
+    //  - sem exigencia de frames segurando nem cooldown de abertura
+    //    (a regra antiga de 3 frames + 25 de cooldown fazia toques
+    //    rapidos serem perdidos - "o botao as vezes nao funciona");
+    //  - L1+Direita aceita as duas ordens (L1->Direita ou
+    //    Direita->L1). Definicoes escolhe um atalho extra (2/3),
+    //    tambem so' de abrir.
+    if (!g_auto_opened) {
+        g_auto_opened = true;
+        g_state.OpenRoot();
+    }
 
-    bool combo = toggle_cd_ok && (touchpad_fire || (now.l1 && edge.right));
+    const bool stick_neutral =
+        AbsF(axes.lx) < 0.35f && AbsF(axes.ly) < 0.35f &&
+        AbsF(axes.fx) < 0.50f && AbsF(axes.fy) < 0.50f;
+    g_touchpad_hold = (now.touchpad && stick_neutral) ? g_touchpad_hold + 1 : 0;
+    const bool touchpad_tap =
+        (edge.touchpad || JustPressedCtl(kCtrlTouchpad)) && stick_neutral;
+    const bool touchpad_long_close = (g_touchpad_hold >= 45);
+
+    bool open_combo = touchpad_tap || (now.l1 && edge.right) || (now.right && edge.l1);
     switch (g_state.keybind_index) {
-        case 2:  combo = combo || (toggle_cd_ok && now.right && edge.square); // segurar Direita + Quadrado
+        case 2:  open_combo = open_combo || (now.right && edge.square); // segurar Direita + Quadrado
                  break;
-        case 3:  combo = combo || (toggle_cd_ok && now.r1 && edge.square);    // R1 + Quadrado
+        case 3:  open_combo = open_combo || (now.r1 && edge.square);    // R1 + Quadrado
                  break;
         default: break;
     }
 
-    if (combo) {
-        if (g_state.IsOpen()) {
-            g_state.Close();
-            PlaySound("BACK");
-        } else {
-            g_state.OpenRoot();
-            PlaySound("YES");
-        }
-        g_last_toggle_frame = g_state.frame_counter;
+    if (!g_state.IsOpen() && open_combo) {
+        g_state.OpenRoot();
+        PlaySound("YES");
         g_state.last_nav_frame = g_state.frame_counter;
+        g_touchpad_hold = 0;
+        return;
+    }
+    if (g_state.IsOpen() && touchpad_long_close) {
+        g_state.Close();
+        PlaySound("BACK");
+        g_touchpad_hold = 0;
         return;
     }
 
