@@ -1,6 +1,8 @@
 #include "core/native_table.hpp"
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -207,15 +209,17 @@ uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
             const uintptr_t* words = reinterpret_cast<const uintptr_t*>(range.base);
             const size_t slots = range.size / sizeof(uintptr_t) - 256;
             for (size_t s = 0; s < slots; ++s) {
-                bool ok = true;
+                // Pre-filtro: pelo menos 6 dos 8 primeiros buckets sao
+                // ponteiros plausiveis (admite bucket vazio no meio da
+                // sequencia durante o boot/populacao da tabela).
+                int plausible = 0;
                 for (int b = 0; b < 8; ++b) {
                     const uintptr_t p = words[s + b];
-                    if (p == 0 || (p % 8) != 0 || p < 0x10000ull || p >= (1ull << 47)) {
-                        ok = false;
-                        break;
+                    if (p != 0 && (p % 8) == 0 && p >= 0x10000ull && p < (1ull << 47)) {
+                        ++plausible;
                     }
                 }
-                if (!ok) continue;
+                if (plausible < 6) continue;
                 const uintptr_t cand = range.base + s * sizeof(uintptr_t);
                 if (!mem.CanRead(cand, sizeof(uintptr_t) * 256)) continue;
                 if (InspectNativeTableWeak(cand, mem).Plausible()) return cand;
@@ -223,4 +227,99 @@ uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
         }
     }
     return 0;
+}
+
+namespace {
+
+bool PointerPlausible(uintptr_t p) {
+    return p != 0 && (p % sizeof(uintptr_t)) == 0 && p >= 0x10000ull && p < (1ull << 47);
+}
+
+} // namespace
+
+bool TableQuickWeakOk(uintptr_t table_addr, const MemoryAccess& mem) {
+    if (!TableReadable(table_addr, mem)) return false;
+    const uintptr_t* buckets = reinterpret_cast<const uintptr_t*>(table_addr);
+    int ok = 0;
+    for (int b = 0; b < 8; ++b) {
+        if (buckets[b] != 0 && NodeWeakOk(buckets[b], mem, nullptr)) ++ok;
+    }
+    return ok >= 6;
+}
+
+uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
+    // Builds onde o array de buckets fica no heap (ou em BSS fora dos
+    // tamanhos de segmento reportados): quem aponta para ele e' uma
+    // variavel global nos segmentos do modulo. Coletamos todos os
+    // valores-ponteiro dos segmentos (dados primeiro), removemos
+    // duplicados e testamos cada um como possivel array de buckets.
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<uintptr_t> values;
+        for (int r = 0; r < ranges.count; ++r) {
+            const MemoryRange& range = ranges.ranges[r];
+            if (pass == 0 && range.executable) continue;
+            if (pass == 1 && !range.executable) continue;
+            const uintptr_t* words = reinterpret_cast<const uintptr_t*>(range.base);
+            const size_t slots = range.size / sizeof(uintptr_t);
+            for (size_t s = 0; s < slots; ++s) {
+                const uintptr_t v = words[s];
+                if (PointerPlausible(v)) values.push_back(v);
+            }
+        }
+        if (values.empty()) continue;
+        std::sort(values.begin(), values.end());
+        values.erase(std::unique(values.begin(), values.end()), values.end());
+        for (const uintptr_t cand : values) {
+            if (!TableQuickWeakOk(cand, mem)) continue;
+            if (InspectNativeTableWeak(cand, mem).Plausible()) return cand;
+        }
+    }
+    return 0;
+}
+
+TableDiagnosis DiagnoseNativeTable(uintptr_t table_addr, const MemoryAccess& mem) {
+    TableDiagnosis diag;
+    if (!TableReadable(table_addr, mem)) return diag;
+
+    const uintptr_t* buckets = reinterpret_cast<const uintptr_t*>(table_addr);
+    for (int b = 0; b < kBucketCount; ++b) {
+        uintptr_t node_addr = buckets[b];
+        if (node_addr == 0) continue;
+        ++diag.buckets_non_null;
+        for (int depth = 0; depth < kMaxChainDepth && node_addr != 0; ++depth) {
+            ++diag.nodes_seen;
+            if (!NodeAddressSane(node_addr, mem)) {
+                ++diag.bad_unreadable;
+                break;
+            }
+            const ScrNativeRegistration* node = NodeAt(node_addr);
+            const uint32_t count = NodeEntryCount(node);
+            if (count == 0 || count > static_cast<uint32_t>(kMaxEntriesPerNode)) {
+                ++diag.bad_count;
+                break;
+            }
+            const uintptr_t next = static_cast<uintptr_t>(node->next_registration);
+            if (next != 0 && !NodeAddressSane(next, mem)) {
+                ++diag.bad_next;
+                break;
+            }
+            bool bad = false;
+            for (uint32_t i = 0; i < count; ++i) {
+                if (static_cast<int>(node->hashes[i] & 0xFFu) != b) {
+                    ++diag.bad_hash;
+                    bad = true;
+                    break;
+                }
+                const uintptr_t handler = reinterpret_cast<uintptr_t>(node->handlers[i]);
+                if (handler == 0 || !mem.CanExecute(handler)) {
+                    ++diag.bad_handler;
+                    bad = true;
+                    break;
+                }
+            }
+            if (bad) break;
+            node_addr = next;
+        }
+    }
+    return diag;
 }

@@ -23,12 +23,12 @@ namespace Config {
 inline constexpr const char* kPluginName    = "GTAV_Menu_105";
 inline constexpr const char* kPluginDesc    = "Menu em jogo p/ GTA V 01.05/01.38 (Story Mode, offline)";
 inline constexpr const char* kPluginAuthor  = "Vr";
-inline constexpr uint32_t    kPluginVerHex  = 0x00010602u; // 1.06.01 no formato GoldHEN
-inline constexpr const char* kPluginVersionStr = "1.06.2";
+inline constexpr uint32_t    kPluginVerHex  = 0x00010603u; // 1.06.01 no formato GoldHEN
+inline constexpr const char* kPluginVersionStr = "1.06.3";
 // Tag unica desta build: aparece em TODA notificacao de carregamento
 // e no diagnostico de tela. Se essa tag nao aparecer, o .prx testado
 // e' antigo (copia duplicada ou nao substituida).
-inline constexpr const char* kBuildTag = "fx105";
+inline constexpr const char* kBuildTag = "h137";
 
 // Texto curto exibido na notificacao de carregamento.
 inline constexpr const char* kOpenHint = "Aperte o Touchpad p/ abrir o menu.";
@@ -79,6 +79,12 @@ inline constexpr TablePattern kTablePatterns[] = {
     // Funcao de inicializacao da tabela (padrao observado em builds PS4):
     //   push rbp; mov rbp,rsp; push r14; push rbx; lea r14, [table]; ...
     { "55 48 89 E5 41 56 53 4C 8D 35 ? ? ? ? 49 8B 9E 30 05 00 00", 10, 14, "init-ps4" },
+    // Versoes frouxas das duas acima (o miolo depois do LEA muda entre
+    // builds - ex.: 1.37): casam o prologo + LEA da tabela. Podem casar
+    // em falsos positivos: por isso TODOS os matches sao iterados e
+    // cada candidato passa pela validacao completa.
+    { "55 48 89 E5 41 56 53 4C 8D 35 ? ? ? ?", 10, 14, "init-ps4-frouxo" },
+    { "48 8D 0D ? ? ? ? 48 8B 14 FA", 3, 7, "lookup-frouxo" },
 };
 // Se nenhum padrao bater, faz-se uma varredura completa por instrucoes
 // LEA/MOV RIP-relativas cujo alvo passe na validacao da tabela.

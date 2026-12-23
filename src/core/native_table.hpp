@@ -85,6 +85,33 @@ WeakTableStats InspectNativeTableWeak(uintptr_t table_addr, const MemoryAccess& 
 // estrutura plausivel ou 0.
 uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem);
 
+// Teste rapido: pelo menos 6 dos 8 primeiros buckets apontam para
+// nos "fracos" plausiveis (legiveis, num_entries em [1,7]). Serve de
+// pre-filtro barato antes da inspecao fraca completa.
+bool TableQuickWeakOk(uintptr_t table_addr, const MemoryAccess& mem);
+
+// Caca indireta: varre os qwords dos segmentos do modulo atras de
+// ponteiros para arrays de buckets (variavel global ponteiro p/
+// tabela, ou array alocado no heap do jogo). Retorna o endereco do
+// array de buckets da primeira estrutura plausivel ou 0.
+uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& mem);
+
+// Diagnostico detalhado de um candidato: conta nos por classe de
+// falha (contagem invalida, proximo ilegivel, hash fora do bucket,
+// handler nao-executavel). Usado so' para log quando a validacao
+// estrita reprova um candidato estruturalmente parecido.
+struct TableDiagnosis {
+    int buckets_non_null = 0;
+    int nodes_seen = 0;
+    int bad_count = 0;
+    int bad_next = 0;
+    int bad_hash = 0;
+    int bad_handler = 0;
+    int bad_unreadable = 0;
+};
+
+TableDiagnosis DiagnoseNativeTable(uintptr_t table_addr, const MemoryAccess& mem);
+
 // Procura o handler de um hash seguindo a cadeia do bucket correto,
 // com todas as mesmas verificacoes de seguranca.
 NativeHandlerFn FindNativeHandler(uintptr_t table_addr, const MemoryAccess& mem, uint64_t hash);

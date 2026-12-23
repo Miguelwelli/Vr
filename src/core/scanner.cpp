@@ -50,14 +50,18 @@ bool ParsePattern(const char* pattern, ParsedPattern& out) {
 } // namespace
 
 uintptr_t ScanPattern(uintptr_t base, size_t size, const char* pattern) {
+    return ScanPatternFrom(base, size, pattern, 0);
+}
+
+uintptr_t ScanPatternFrom(uintptr_t base, size_t size, const char* pattern, size_t from_offset) {
     ParsedPattern parsed;
     if (base == 0 || size == 0 || !ParsePattern(pattern, parsed)) return 0;
-    if (size < parsed.length) return 0;
+    if (size < parsed.length || from_offset >= size) return 0;
 
     const uint8_t* data  = reinterpret_cast<const uint8_t*>(base);
     const size_t   limit = size - parsed.length;
 
-    for (size_t i = 0; i <= limit; ++i) {
+    for (size_t i = from_offset; i <= limit; ++i) {
         bool match = true;
         for (size_t j = 0; j < parsed.length; ++j) {
             if (parsed.mask[j] && data[i + j] != parsed.bytes[j]) {

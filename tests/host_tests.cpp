@@ -93,6 +93,17 @@ static void TestScanner() {
     CHECK(ScanPattern(base, sizeof(g_fake_code), nullptr) == 0, "padrao nulo seguro");
     CHECK(ScanPattern(base, sizeof(g_fake_code), "ZZ") == 0, "padrao invalido seguro");
 
+    // ScanPatternFrom: itera matches seguintes (2a ocorrencia em 0x80).
+    std::memcpy(g_fake_code + 0x80, seq, sizeof(seq));
+    CHECK(ScanPatternFrom(base, sizeof(g_fake_code), "48 8D 0D", 0) == base + 0x40,
+          "ScanPatternFrom acha o primeiro");
+    CHECK(ScanPatternFrom(base, sizeof(g_fake_code), "48 8D 0D", 0x41) == base + 0x80,
+          "ScanPatternFrom acha o segundo");
+    CHECK(ScanPatternFrom(base, sizeof(g_fake_code), "48 8D 0D", 0x81) == 0,
+          "ScanPatternFrom esgotado retorna 0");
+    CHECK(ScanPatternFrom(base, sizeof(g_fake_code), "48 8D", 0x1000) == 0,
+          "ScanPatternFrom offset alem do fim seguro");
+
     // RIP: instrucao em base+0x40, disp=0x44332211, len 7 -> alvo = addr+7+disp
     const uintptr_t insn = base + 0x40;
     const uintptr_t expect = insn + 7 + 0x44332211u;
@@ -164,6 +175,49 @@ static void TestNativeTableValidation() {
 static void PutU16(uint8_t* p, uint16_t v) { std::memcpy(p, &v, sizeof(v)); }
 static void PutU32(uint8_t* p, uint32_t v) { std::memcpy(p, &v, sizeof(v)); }
 static void PutU64(uint8_t* p, uint64_t v) { std::memcpy(p, &v, sizeof(v)); }
+
+alignas(16) static uint8_t g_heap[0x40000];
+
+static void TestHuntIndirect() {
+    // Tabela de buckets FORA dos ranges do modulo (heap simulado),
+    // com variavel ponteiro dentro de g_data apontando para ela.
+    std::memset(g_text, 0, sizeof(g_text));
+    std::memset(g_data, 0, sizeof(g_data));
+    std::memset(g_heap, 0, sizeof(g_heap));
+    uintptr_t* buckets = reinterpret_cast<uintptr_t*>(g_heap);
+    uintptr_t pool = reinterpret_cast<uintptr_t>(g_heap) + 256 * sizeof(uintptr_t);
+    for (int b = 0; b < 256; ++b) {
+        uint64_t hash = (static_cast<uint64_t>(b + 1) << 56) | static_cast<uint64_t>(b);
+        uintptr_t handler = FakeHandlerAddr(b);
+        WriteNode(pool, 0, 1, &hash, &handler);
+        buckets[b] = pool;
+        pool += sizeof(ScrNativeRegistration);
+    }
+    const uintptr_t heap_table = reinterpret_cast<uintptr_t>(g_heap);
+    *reinterpret_cast<uintptr_t*>(g_data + 0x100) = heap_table; // variavel global -> buckets
+
+    const RangeSet mod_ranges = TightRanges(); // so' texto+dados do "modulo"
+    RangeMemoryAccess mem;
+    mem.ranges = mod_ranges;
+    mem.ranges.Add(heap_table, sizeof(g_heap), false); // heap so' visivel via MemoryAccess
+
+    CHECK(TableQuickWeakOk(heap_table, mem), "quick-weak aceita tabela do heap");
+    CHECK(!TableQuickWeakOk(reinterpret_cast<uintptr_t>(g_data) + 0x1000, mem),
+          "quick-weak rejeita area zerada");
+    CHECK(HuntWeakNativeTable(mod_ranges, mem) == 0,
+          "caca direta nao ve buckets fora dos ranges do modulo");
+    CHECK(HuntIndirectNativeTable(mod_ranges, mem) == heap_table,
+          "caca indireta segue a variavel ponteiro global");
+
+    const WeakTableStats weak = InspectNativeTableWeak(heap_table, mem);
+    CHECK(weak.Plausible() && weak.buckets_non_null == 256,
+          "inspecao fraca ve a tabela do heap");
+
+    const TableDiagnosis diag = DiagnoseNativeTable(heap_table, mem);
+    CHECK(diag.buckets_non_null == 256 && diag.nodes_seen == 256 && diag.bad_count == 0 &&
+              diag.bad_hash == 0 && diag.bad_handler == 0,
+          "diagnostico limpo na tabela boa");
+}
 
 static void TestElfSegments() {
     std::memset(g_fake_code, 0, sizeof(g_fake_code));
@@ -280,6 +334,7 @@ int main() {
     TestScanner();
     TestElfSegments();
     TestNativeTableValidation();
+    TestHuntIndirect();
     TestInvoker();
     TestMenuLogic();
     TestJoaat();

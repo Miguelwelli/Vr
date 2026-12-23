@@ -15,8 +15,10 @@
 // plugin e o loader do GoldHEN atraves de plugin_load/plugin_unload
 // (padrao oficial do GoldHEN_Plugins_Repository).
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include <Common.h>
 #include <GoldHEN.h>
@@ -209,6 +211,7 @@ int CountResolvedNatives(uintptr_t table, const MemoryAccess& mem) {
 // Diagnostico de build com hashes randomizados (crossmap pendente):
 // tabela estruturalmente valida, mas hashes criticos day-1 ausentes.
 bool g_saw_salted_candidate = false;
+bool g_last_candidate_salted = false; // o ultimo candidato era tabela real com hashes salted?
 
 void LogSaltedSample(uintptr_t table, const MemoryAccess& mem) {
     static bool logged = false;
@@ -237,6 +240,7 @@ void LogSaltedSample(uintptr_t table, const MemoryAccess& mem) {
 }
 
 bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* origin) {
+    g_last_candidate_salted = false;
     if (table == 0 || !mem.CanRead(table, sizeof(uintptr_t) * 256)) {
         Platform::Log("candidato (%s) 0x%llX nao-legivel - ignorado",
                       origin, static_cast<unsigned long long>(table));
@@ -247,74 +251,147 @@ bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* ori
                   origin, static_cast<unsigned long long>(table),
                   stats.buckets_non_null, stats.valid_nodes, stats.invalid_nodes,
                   stats.valid_entries, stats.Acceptable() ? 1 : 0);
-    if (!stats.Acceptable()) return false;
+    if (!stats.Acceptable()) {
+        if (stats.buckets_non_null >= 100) {
+            const TableDiagnosis diag = DiagnoseNativeTable(table, mem);
+            Platform::Log("  diag (%s): nos=%d countInv=%d nextInv=%d hashForaBucket=%d handlerInv=%d ilegiveis=%d",
+                          origin, diag.nodes_seen, diag.bad_count, diag.bad_next,
+                          diag.bad_hash, diag.bad_handler, diag.bad_unreadable);
+        }
+        return false;
+    }
     if (!TableHasCriticalNatives(table, mem)) {
         g_saw_salted_candidate = true;
+        g_last_candidate_salted = true;
         LogSaltedSample(table, mem);
         return false;
     }
     return true;
 }
 
+// Testa um candidato localizado pela estrutura fraca: valida no
+// estrito, diagnostica o motivo da rejeicao e guarda amostra no log.
+bool TryWeakCandidate(uintptr_t cand, const MemoryAccess& mem, const char* origin) {
+    Platform::Log("estrutura de tabela (%s) em 0x%llX", origin,
+                  static_cast<unsigned long long>(cand));
+    if (CandidateIsUsable(cand, mem, origin)) return true;
+    if (g_last_candidate_salted) return false; // diagnostico salted ja logado
+    const TableDiagnosis diag = DiagnoseNativeTable(cand, mem);
+    Platform::Log("  diag (%s): buckets=%d nos=%d countInv=%d nextInv=%d hashForaBucket=%d handlerInv=%d ilegiveis=%d",
+                  origin, diag.buckets_non_null, diag.nodes_seen, diag.bad_count,
+                  diag.bad_next, diag.bad_hash, diag.bad_handler, diag.bad_unreadable);
+    LogSaltedSample(cand, mem);
+    return false;
+}
+
 uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
     const MemoryRange* text = ranges.FirstExecutable();
     if (!text) return 0;
+    const size_t table_bytes = sizeof(uintptr_t) * 256;
 
-    // 1) Padroes conhecidos.
+    // 1) Padroes conhecidos: TODOS os matches de cada padrao sao
+    //    testados (os padroes frouxos casam falsos positivos antes do
+    //    match verdadeiro; antes, so' o primeiro match era testado).
     for (const auto& pat : Config::kTablePatterns) {
-        const uintptr_t hit = ScanPattern(text->base, text->size, pat.pattern);
-        if (hit == 0) {
-            Platform::Log("padrao %s nao encontrado no .text", pat.label);
-            continue;
+        size_t offset = 0;
+        int hits = 0;
+        while (hits < 32) {
+            const uintptr_t hit = ScanPatternFrom(text->base, text->size, pat.pattern, offset);
+            if (hit == 0) break;
+            ++hits;
+            offset = static_cast<size_t>(hit - text->base) + 1;
+            const uintptr_t cand = ResolveRipRelative(hit, pat.disp_offset, pat.insn_len);
+            if (hits == 1) {
+                Platform::Log("padrao %s casou em 0x%llX -> candidato 0x%llX",
+                              pat.label, static_cast<unsigned long long>(hit),
+                              static_cast<unsigned long long>(cand));
+            }
+            if (CandidateIsUsable(cand, mem, pat.label)) return cand;
+            if (g_saw_salted_candidate) return 0; // tabela real com hashes salted
         }
-        const uintptr_t cand = ResolveRipRelative(hit, pat.disp_offset, pat.insn_len);
-        Platform::Log("padrao %s casou em 0x%llX -> candidato 0x%llX",
-                      pat.label, static_cast<unsigned long long>(hit),
-                      static_cast<unsigned long long>(cand));
-        if (CandidateIsUsable(cand, mem, pat.label)) return cand;
+        if (hits == 0) {
+            Platform::Log("padrao %s nao encontrado no .text", pat.label);
+        }
     }
 
-    // 2) Varredura completa: LEA r64,[rip+disp] (48/4C 8D /r) e
-    //    MOV r64,[rip+disp] (48/4C 8B /r) com ModRM mod=00 rm=101.
-    //    Cada alvo que passe na sonda rapida + inspecao completa vence.
-    Platform::Log("padroes falharam; varrendo LEA/MOV RIP-relativos no .text (0x%llX bytes)...",
+    // 2) Varredura completa de referencias a dados no .text:
+    //    LEA/MOV RIP-relativos (REX.W 8D/8B, mod=00 rm=101) e MOVABS
+    //    reg,imm64 (REX.W/WB B8+rd) com alvo dentro do modulo.
+    //    Coleta -> ordena -> deduplica -> testa direto (sonda estrita)
+    //    e indireto (alvo e' variavel ponteiro p/ os buckets).
+    uintptr_t mod_lo = UINTPTR_MAX, mod_hi = 0;
+    for (int i = 0; i < ranges.count; ++i) {
+        mod_lo = std::min(mod_lo, ranges.ranges[i].base);
+        mod_hi = std::max(mod_hi, ranges.ranges[i].End());
+    }
+    Platform::Log("padroes falharam; coletando referencias RIP/movabs no .text (0x%llX bytes)...",
                   static_cast<unsigned long long>(text->size));
+    std::vector<uintptr_t> targets;
     const uint8_t* code = reinterpret_cast<const uint8_t*>(text->base);
-    const size_t scan_size = text->size >= 7 ? text->size - 7 : 0;
-
+    const size_t scan_size = text->size >= 10 ? text->size - 10 : 0;
     for (size_t i = 0; i < scan_size; ++i) {
         const uint8_t b0 = code[i];
-        if (b0 != 0x48 && b0 != 0x4C) continue;
+        if (b0 != 0x48 && b0 != 0x4C && b0 != 0x49) continue;
         const uint8_t b1 = code[i + 1];
-        if (b1 != 0x8D && b1 != 0x8B) continue;
-        const uint8_t modrm = code[i + 2];
-        if ((modrm & 0xC7) != 0x05) continue; // mod=00, rm=101 (RIP+dip32)
+        if ((b0 == 0x48 || b0 == 0x4C) && (b1 == 0x8D || b1 == 0x8B)) {
+            if ((code[i + 2] & 0xC7) != 0x05) continue; // mod=00, rm=101
+            const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
+            if (cand >= mod_lo && cand < mod_hi) targets.push_back(cand);
+        } else if ((b0 == 0x48 || b0 == 0x49) && (b1 & 0xF8) == 0xB8) {
+            uint64_t imm = 0;
+            std::memcpy(&imm, code + i + 2, sizeof(imm));
+            const uintptr_t cand = static_cast<uintptr_t>(imm);
+            if (cand >= mod_lo && cand < mod_hi) targets.push_back(cand);
+        }
+    }
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    Platform::Log("referencias unicas a dados: %llu",
+                  static_cast<unsigned long long>(targets.size()));
 
-        const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
-        if (cand == 0 || (cand % 8) != 0) continue;
-        if (!ContainsInNonExecutableRange(ranges, cand, sizeof(uintptr_t) * 256) &&
-            !mem.CanWrite(cand, sizeof(uintptr_t) * 256)) {
+    for (const uintptr_t cand : targets) {
+        if ((cand % 8) != 0) continue;
+        if (!ContainsInNonExecutableRange(ranges, cand, table_bytes) &&
+            !mem.CanWrite(cand, table_bytes)) {
             continue;
         }
         if (!ProbeNativeTable(cand, mem)) continue;
-
-        Platform::Log("varredura: candidato promissor 0x%llX em .text+0x%llX",
-                      static_cast<unsigned long long>(cand),
-                      static_cast<unsigned long long>(i));
+        Platform::Log("varredura: candidato promissor 0x%llX",
+                      static_cast<unsigned long long>(cand));
         if (CandidateIsUsable(cand, mem, "varredura-lea")) return cand;
+        if (g_saw_salted_candidate) return 0;
     }
 
-    // 3) Caca direta a estrutura (builds 1.37+: a geracao por LEA pode
-    //    nao casar nada, ou hashes/handlers ofuscados reprovam a sonda
-    //    estrita). Estrutura plausivel alimenta o diagnostico salted;
-    //    se o caminho estrito aceitar, e' a tabela de verdade.
+    std::vector<uintptr_t> indirect;
+    for (const uintptr_t cand : targets) {
+        if ((cand % 8) != 0) continue;
+        if (!mem.CanRead(cand, sizeof(uintptr_t))) continue;
+        const uintptr_t ptr = *reinterpret_cast<const uintptr_t*>(cand);
+        if (ptr != 0 && ptr != cand && (ptr % 8) == 0 &&
+            ptr >= 0x10000ull && ptr < (1ull << 47)) {
+            indirect.push_back(ptr);
+        }
+    }
+    std::sort(indirect.begin(), indirect.end());
+    indirect.erase(std::unique(indirect.begin(), indirect.end()), indirect.end());
+    for (const uintptr_t cand : indirect) {
+        if (!TableQuickWeakOk(cand, mem)) continue;
+        if (!InspectNativeTableWeak(cand, mem).Plausible()) continue;
+        if (TryWeakCandidate(cand, mem, "varredura-indireta")) return cand;
+        if (g_saw_salted_candidate) return 0; // tabela real, hashes desconhecidos
+    }
+
+    // 3) Caca direta a estrutura nos segmentos (builds 1.37+: a
+    //    geracao por LEA pode nao casar nada, ou o acesso e' indireto).
     const uintptr_t weak = HuntWeakNativeTable(ranges, mem);
-    if (weak != 0) {
-        Platform::Log("varredura fraca: estrutura de tabela em 0x%llX",
-                      static_cast<unsigned long long>(weak));
-        if (CandidateIsUsable(weak, mem, "varredura-fraca")) return weak;
-        g_saw_salted_candidate = true;
-        LogSaltedSample(weak, mem);
+    if (weak != 0 && TryWeakCandidate(weak, mem, "varredura-fraca")) return weak;
+    if (g_saw_salted_candidate) return 0;
+
+    // 4) Caca indireta: ponteiros nos segmentos apontando para o
+    //    array de buckets (heap/BSS fora dos tamanhos reportados).
+    const uintptr_t indirect_table = HuntIndirectNativeTable(ranges, mem);
+    if (indirect_table != 0 && TryWeakCandidate(indirect_table, mem, "caca-indireta")) {
+        return indirect_table;
     }
 
     Platform::Log("nenhuma tabela de natives valida encontrada");
@@ -414,6 +491,12 @@ void* InitWorker(void*) {
     for (int attempt = 0; attempt < Config::kMaxInitAttempts && LoadFlag(g_running); ++attempt) {
         table = FindNativeTable(ranges, *mem);
         if (table != 0) break;
+        if (g_saw_salted_candidate) {
+            // Tabela real localizada, mas os hashes desta build nao
+            // sao conhecidos: repetir a varredura nao muda isso.
+            Platform::Log("tabela localizada, hashes desconhecidos nesta build - encerrando buscas");
+            break;
+        }
         Platform::Log("tentativa %d/%d: tabela ainda nao valida, aguardando...",
                       attempt + 1, Config::kMaxInitAttempts);
         Platform::SleepMs(Config::kRetryDelayMs);
