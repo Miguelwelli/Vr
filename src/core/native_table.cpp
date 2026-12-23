@@ -1,8 +1,7 @@
 #include "core/native_table.hpp"
 
-#include <algorithm>
+#include <cstdlib>
 #include <cstring>
-#include <vector>
 
 namespace {
 
@@ -231,6 +230,12 @@ uintptr_t HuntWeakNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
 
 namespace {
 
+int CmpUintptr(const void* a, const void* b) {
+    const uintptr_t x = *static_cast<const uintptr_t*>(a);
+    const uintptr_t y = *static_cast<const uintptr_t*>(b);
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
 bool PointerPlausible(uintptr_t p) {
     return p != 0 && (p % sizeof(uintptr_t)) == 0 && p >= 0x10000ull && p < (1ull << 47);
 }
@@ -253,26 +258,50 @@ uintptr_t HuntIndirectNativeTable(const RangeSet& ranges, const MemoryAccess& me
     // variavel global nos segmentos do modulo. Coletamos todos os
     // valores-ponteiro dos segmentos (dados primeiro), removemos
     // duplicados e testamos cada um como possivel array de buckets.
+    // (malloc/qsort da libc - sem dependencia de containers C++.)
     for (int pass = 0; pass < 2; ++pass) {
-        std::vector<uintptr_t> values;
-        for (int r = 0; r < ranges.count; ++r) {
+        uintptr_t* values = nullptr;
+        size_t count = 0, cap = 0;
+        bool oom = false;
+        for (int r = 0; r < ranges.count && !oom; ++r) {
             const MemoryRange& range = ranges.ranges[r];
             if (pass == 0 && range.executable) continue;
             if (pass == 1 && !range.executable) continue;
             const uintptr_t* words = reinterpret_cast<const uintptr_t*>(range.base);
             const size_t slots = range.size / sizeof(uintptr_t);
-            for (size_t s = 0; s < slots; ++s) {
-                const uintptr_t v = words[s];
-                if (PointerPlausible(v)) values.push_back(v);
+            for (size_t i = 0; i < slots; ++i) {
+                const uintptr_t v = words[i];
+                if (!PointerPlausible(v)) continue;
+                if (count == cap) {
+                    const size_t ncap = cap ? cap * 2 : 4096;
+                    uintptr_t* nd = static_cast<uintptr_t*>(
+                        std::realloc(values, ncap * sizeof(uintptr_t)));
+                    if (!nd) { oom = true; break; }
+                    values = nd;
+                    cap = ncap;
+                }
+                values[count++] = v;
             }
         }
-        if (values.empty()) continue;
-        std::sort(values.begin(), values.end());
-        values.erase(std::unique(values.begin(), values.end()), values.end());
-        for (const uintptr_t cand : values) {
-            if (!TableQuickWeakOk(cand, mem)) continue;
-            if (InspectNativeTableWeak(cand, mem).Plausible()) return cand;
+        if (count == 0 || oom) {
+            std::free(values);
+            continue;
         }
+        std::qsort(values, count, sizeof(uintptr_t), &CmpUintptr);
+        size_t uniq = 1;
+        for (size_t i = 1; i < count; ++i) {
+            if (values[i] != values[uniq - 1]) values[uniq++] = values[i];
+        }
+        count = uniq;
+        for (size_t i = 0; i < count; ++i) {
+            const uintptr_t cand = values[i];
+            if (!TableQuickWeakOk(cand, mem)) continue;
+            if (InspectNativeTableWeak(cand, mem).Plausible()) {
+                std::free(values);
+                return cand;
+            }
+        }
+        std::free(values);
     }
     return 0;
 }

@@ -15,10 +15,9 @@
 // plugin e o loader do GoldHEN atraves de plugin_load/plugin_unload
 // (padrao oficial do GoldHEN_Plugins_Repository).
 
-#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
-#include <vector>
 
 #include <Common.h>
 #include <GoldHEN.h>
@@ -269,6 +268,42 @@ bool CandidateIsUsable(uintptr_t table, const MemoryAccess& mem, const char* ori
     return true;
 }
 
+int CmpU64(const void* a, const void* b) {
+    const uint64_t x = *static_cast<const uint64_t*>(a);
+    const uint64_t y = *static_cast<const uint64_t*>(b);
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+// Vetor simples de ponteiros (malloc/realloc/qsort da libc; sem
+// dependencia de containers C++ no toolchain do PS4).
+struct PtrVec {
+    uintptr_t* data = nullptr;
+    size_t     count = 0;
+    size_t     cap = 0;
+    ~PtrVec() { std::free(data); }
+    bool Push(uintptr_t v) {
+        if (count == cap) {
+            const size_t ncap = cap ? cap * 2 : 1024;
+            uintptr_t* nd = static_cast<uintptr_t*>(
+                std::realloc(data, ncap * sizeof(uintptr_t)));
+            if (!nd) return false;
+            data = nd;
+            cap = ncap;
+        }
+        data[count++] = v;
+        return true;
+    }
+    void SortUnique() {
+        if (count == 0) return;
+        std::qsort(data, count, sizeof(uintptr_t), &CmpU64);
+        size_t w = 1;
+        for (size_t r = 1; r < count; ++r) {
+            if (data[r] != data[w - 1]) data[w++] = data[r];
+        }
+        count = w;
+    }
+};
+
 // Testa um candidato localizado pela estrutura fraca: valida no
 // estrito, diagnostica o motivo da rejeicao e guarda amostra no log.
 bool TryWeakCandidate(uintptr_t cand, const MemoryAccess& mem, const char* origin) {
@@ -319,14 +354,14 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
     //    reg,imm64 (REX.W/WB B8+rd) com alvo dentro do modulo.
     //    Coleta -> ordena -> deduplica -> testa direto (sonda estrita)
     //    e indireto (alvo e' variavel ponteiro p/ os buckets).
-    uintptr_t mod_lo = UINTPTR_MAX, mod_hi = 0;
+    uintptr_t mod_lo = ~(uintptr_t)0, mod_hi = 0;
     for (int i = 0; i < ranges.count; ++i) {
-        mod_lo = std::min(mod_lo, ranges.ranges[i].base);
-        mod_hi = std::max(mod_hi, ranges.ranges[i].End());
+        if (ranges.ranges[i].base < mod_lo) mod_lo = ranges.ranges[i].base;
+        if (ranges.ranges[i].End() > mod_hi) mod_hi = ranges.ranges[i].End();
     }
     Platform::Log("padroes falharam; coletando referencias RIP/movabs no .text (0x%llX bytes)...",
                   static_cast<unsigned long long>(text->size));
-    std::vector<uintptr_t> targets;
+    PtrVec targets;
     const uint8_t* code = reinterpret_cast<const uint8_t*>(text->base);
     const size_t scan_size = text->size >= 10 ? text->size - 10 : 0;
     for (size_t i = 0; i < scan_size; ++i) {
@@ -336,20 +371,20 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
         if ((b0 == 0x48 || b0 == 0x4C) && (b1 == 0x8D || b1 == 0x8B)) {
             if ((code[i + 2] & 0xC7) != 0x05) continue; // mod=00, rm=101
             const uintptr_t cand = ResolveRipRelative(text->base + i, 3, 7);
-            if (cand >= mod_lo && cand < mod_hi) targets.push_back(cand);
+            if (cand >= mod_lo && cand < mod_hi) targets.Push(cand);
         } else if ((b0 == 0x48 || b0 == 0x49) && (b1 & 0xF8) == 0xB8) {
             uint64_t imm = 0;
             std::memcpy(&imm, code + i + 2, sizeof(imm));
             const uintptr_t cand = static_cast<uintptr_t>(imm);
-            if (cand >= mod_lo && cand < mod_hi) targets.push_back(cand);
+            if (cand >= mod_lo && cand < mod_hi) targets.Push(cand);
         }
     }
-    std::sort(targets.begin(), targets.end());
-    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    targets.SortUnique();
     Platform::Log("referencias unicas a dados: %llu",
-                  static_cast<unsigned long long>(targets.size()));
+                  static_cast<unsigned long long>(targets.count));
 
-    for (const uintptr_t cand : targets) {
+    for (size_t ti = 0; ti < targets.count; ++ti) {
+        const uintptr_t cand = targets.data[ti];
         if ((cand % 8) != 0) continue;
         if (!ContainsInNonExecutableRange(ranges, cand, table_bytes) &&
             !mem.CanWrite(cand, table_bytes)) {
@@ -362,19 +397,20 @@ uintptr_t FindNativeTable(const RangeSet& ranges, const MemoryAccess& mem) {
         if (g_saw_salted_candidate) return 0;
     }
 
-    std::vector<uintptr_t> indirect;
-    for (const uintptr_t cand : targets) {
+    PtrVec indirect;
+    for (size_t ti = 0; ti < targets.count; ++ti) {
+        const uintptr_t cand = targets.data[ti];
         if ((cand % 8) != 0) continue;
         if (!mem.CanRead(cand, sizeof(uintptr_t))) continue;
         const uintptr_t ptr = *reinterpret_cast<const uintptr_t*>(cand);
         if (ptr != 0 && ptr != cand && (ptr % 8) == 0 &&
             ptr >= 0x10000ull && ptr < (1ull << 47)) {
-            indirect.push_back(ptr);
+            indirect.Push(ptr);
         }
     }
-    std::sort(indirect.begin(), indirect.end());
-    indirect.erase(std::unique(indirect.begin(), indirect.end()), indirect.end());
-    for (const uintptr_t cand : indirect) {
+    indirect.SortUnique();
+    for (size_t ii = 0; ii < indirect.count; ++ii) {
+        const uintptr_t cand = indirect.data[ii];
         if (!TableQuickWeakOk(cand, mem)) continue;
         if (!InspectNativeTableWeak(cand, mem).Plausible()) continue;
         if (TryWeakCandidate(cand, mem, "varredura-indireta")) return cand;
