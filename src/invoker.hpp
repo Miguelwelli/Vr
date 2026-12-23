@@ -15,6 +15,7 @@
 // well-known hashes work as-is on both CUSA00411 (EU) and CUSA00419 (US).
 // ---------------------------------------------------------------------------
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -35,23 +36,26 @@ struct Vector4 {
     float x, y, z, w;
 };
 
-// Layout of the RAGE script native call context on PS4 1.00.
+// Layout padrao do contexto de chamada de natives (RAGE scrNativeCallContext,
+// identico de 1.00 ate 1.57): vetores de script sao PONTEIROS e o resultado
+// vetorial volta em tempVectors[dataCount++] (m_ResultVectors @64).
 struct NativeCallContext {
-    uint64_t*  returnValue;   // points at args[] on entry
-    uint32_t   argCount;
-    uint32_t   _pad0;
-    uint64_t*  argValues;     // points at args[] on entry
-    uint32_t   vectorCount;
-    uint32_t   _pad1;
-    Vector3*   argVectors[4];
-    Vector4    tempVectors[4];
-    uint64_t   args[32];
+    uint64_t*  returnValue;   // @0  aponta para args[]
+    uint32_t   argCount;      // @8
+    uint32_t   _pad0;         // @12
+    uint64_t*  argValues;     // @16 aponta para args[]
+    uint32_t   dataCount;     // @24 (contador de resultados vetoriais)
+    uint32_t   _pad1;         // @28
+    Vector3*   argVectors[4]; // @32 ponteiros para vetores de script
+    Vector4    tempVectors[4]; // @64 resultados vetoriais temporarios
+    uint64_t   args[32];      // @128
+
+    Vector3 m_vecOut{};       // destino de argVectors[0] em retornos Vector3
 
     NativeCallContext() : returnValue(args), argCount(0), _pad0(0),
-                          argValues(args), vectorCount(0), _pad1(0) {
+                          argValues(args), dataCount(0), _pad1(0),
+                          argVectors{}, tempVectors{}, args{} {
         std::memset(args, 0, sizeof(args));
-        std::memset(argVectors, 0, sizeof(argVectors));
-        std::memset(tempVectors, 0, sizeof(tempVectors));
     }
 
     template <typename T>
@@ -68,6 +72,12 @@ struct NativeCallContext {
         return result;
     }
 };
+
+static_assert(offsetof(NativeCallContext, argValues) == 16, "ABI argValues");
+static_assert(offsetof(NativeCallContext, dataCount) == 24, "ABI dataCount");
+static_assert(offsetof(NativeCallContext, argVectors) == 32, "ABI argVectors");
+static_assert(offsetof(NativeCallContext, tempVectors) == 64, "ABI tempVectors");
+static_assert(offsetof(NativeCallContext, args) == 128, "ABI args");
 
 using Handler = void (*)(NativeCallContext*);
 
@@ -88,6 +98,13 @@ extern uint64_t g_tableAddr;      // scrNativeRegistrationTable resolvida (0 = u
 extern uint64_t g_cacheHashes[192];
 extern Handler  g_cacheFns[192];
 extern int      g_cacheCount;
+
+// --- perfil (definido em runtime pelo InitWorker) ---------------------------
+extern int      g_era;            // 0 = classico (1.00/1.05/1.55), 1 = mascarado (1.57)
+extern uint64_t g_maskHashes[16384]; // mapa hash->handler do walk mascarado (1.57)
+extern Handler  g_maskFns[16384];
+extern uint32_t g_maskCount;
+extern bool     g_maskUsable;
 
 inline Registration** Table() {
     const uint64_t addr = g_tableAddr ? g_tableAddr : (g_ebootBase + kNativeTableRva);
@@ -392,8 +409,11 @@ inline uint64_t ScanStructural() {
 // Bounded lookup: walks bucket `hash & 0xFF` following `next` links.
 // Refuses absurd node counts so a wrong table address fails cleanly
 // instead of wandering off into garbage memory.
+inline Handler FindMasked(uint64_t hash);
+
 inline Handler GetHandler(uint64_t hash) {
     if (!g_ebootBase) return nullptr;
+    if (g_era == 1) return FindMasked(hash);
 
     for (int i = 0; i < g_cacheCount; ++i) {
         if (g_cacheHashes[i] == hash) return g_cacheFns[i];
@@ -430,14 +450,25 @@ inline Registration* FindSlot(uint64_t hash, uint64_t* outIndex) {
 }
 
 template <typename R, typename... Args>
-inline R Invoke(uint64_t hash, Args... args) {
+inline R CallHandler(Handler fn, Args... args) {
     NativeCallContext ctx;
+    if constexpr (std::is_same_v<R, Vector3>) {
+        ctx.argVectors[0] = &ctx.m_vecOut;
+        ctx.dataCount = 1;
+    }
     (ctx.Push(args), ...);
-    Handler fn = GetHandler(hash);
     if (fn) fn(&ctx);
-    if constexpr (!std::is_same_v<R, void>) {
+    if constexpr (std::is_same_v<R, Vector3>) {
+        return Vector3{ctx.tempVectors[0].x, 0.0f, ctx.tempVectors[0].y, 0.0f,
+                       ctx.tempVectors[0].z, 0.0f};
+    } else if constexpr (!std::is_same_v<R, void>) {
         return ctx.GetResult<R>();
     }
+}
+
+template <typename R, typename... Args>
+inline R Invoke(uint64_t hash, Args... args) {
+    return CallHandler<R>(GetHandler(hash), args...);
 }
 
 // Jenkins one-at-a-time (the game's GET_HASH_KEY). Used only as a fallback
@@ -455,6 +486,121 @@ inline uint32_t Joaat(const char* str) {
     hash ^= (hash >> 11);
     hash += (hash << 15);
     return hash;
+}
+
+
+// --- perfil mascarado (GTA V 1.57, CUSA00411) -------------------------------
+// A partir da 1.57 o registro de natives e mascarado com XOR e so existe no
+// processo rodando. Esquema de mascara (derivado de scrCommandHash::Insert):
+//   noh: +0x00/+0x04 next ^ (nodeKey ^ (u32)noh)
+//        +0x08 nodeKey
+//        +0x10 handlers (texto claro, 8 bytes cada)
+//        +0x48 count = campoA ^ campoB(+0x4C) ^ (u32)(noh+0x48)
+//        entradas @+0x54 stride 0x10: hashLo = campo ^ entryKey ^ (u32)&campo,
+//                                     hashHi = campo ^ entryKey ^ (u32)&entrada,
+//                                     entryKey @ entrada+8
+// Cabecas de bucket (tab + 8*b) sao ponteiros em claro.
+constexpr uint64_t kMaskedTableRva   = 0x3E0F910ULL; // g_scrCommandHashTable (1.57)
+constexpr uint64_t kHookRva157       = 0xAA9310ULL;  // GET_PLAYER_PED (hook de frame)
+constexpr uint64_t kRvaGetHashKey157 = 0x9F6DE0ULL;
+constexpr uint64_t kEbootTextSize157 = 0x2ECC000ULL;
+constexpr uint64_t kHashGetHashKey157 = 0x70E57E9927B6BA58ULL;
+// Prologo de GET_PLAYER_PED (15B cobrem o patch de 14B do detour; nenhum e
+// RIP-relative, entao o stub do GoldHEN pode realoca-lo sem quebra).
+constexpr uint8_t kHookPrologue157[14] = {0x55, 0x48, 0x89, 0xE5, 0x53, 0x50,
+                                          0x48, 0x89, 0xFB, 0x48, 0x8B, 0x43,
+                                          0x10, 0x8B};
+
+inline bool MaskedHookSignatureOk() {
+    if (!g_ebootBase) return false;
+    const uint64_t at = g_ebootBase + kHookRva157;
+    if (!IsMappedReadable(at)) return false;
+    return std::memcmp(reinterpret_cast<const void*>(at), kHookPrologue157,
+                       sizeof(kHookPrologue157)) == 0;
+}
+
+inline void MaskInsert(uint64_t hash, Handler fn) {
+    if (!hash || g_maskCount >= 8192) return;
+    uint32_t i = static_cast<uint32_t>(hash ^ (hash >> 32)) & 16383u;
+    for (;;) {
+        if (g_maskHashes[i] == 0) {
+            g_maskHashes[i] = hash;
+            g_maskFns[i] = fn;
+            ++g_maskCount;
+            return;
+        }
+        if (g_maskHashes[i] == hash) {
+            g_maskFns[i] = fn;
+            return;
+        }
+        i = (i + 1) & 16383u;
+    }
+}
+
+inline Handler FindMasked(uint64_t hash) {
+    if (!hash || !g_maskCount) return nullptr;
+    uint32_t i = static_cast<uint32_t>(hash ^ (hash >> 32)) & 16383u;
+    for (uint32_t probes = 0; probes < 16384; ++probes) {
+        if (g_maskHashes[i] == 0) return nullptr;
+        if (g_maskHashes[i] == hash) return g_maskFns[i];
+        i = (i + 1) & 16383u;
+    }
+    return nullptr;
+}
+
+// Constroi o mapa hash->handler caminhando o registro mascarado e prova o
+// resultado chamando GET_HASH_KEY("vrproof") e conferindo o joaat. Retorna
+// true somente se a prova passar.
+inline bool BuildMaskedTable() {
+    g_maskCount = 0;
+    g_maskUsable = false;
+    std::memset(g_maskHashes, 0, sizeof(g_maskHashes));
+    std::memset(g_maskFns, 0, sizeof(g_maskFns));
+    if (!g_ebootBase) return false;
+    const uint64_t table = g_ebootBase + kMaskedTableRva;
+    if (!IsMappedReadable(table) || !IsMappedReadable(table + 2040)) return false;
+    const uint64_t codeLo = g_ebootBase;
+    const uint64_t codeHi = g_ebootBase + kEbootTextSize157;
+    uint32_t rejected = 0;
+    for (uint32_t b = 0; b < 256; ++b) {
+        uint64_t node = *reinterpret_cast<const uint64_t*>(table + 8ull * b);
+        for (uint32_t chain = 0; node && chain < 256; ++chain) {
+            if (!IsMappedReadable(node)) break;
+            const uint32_t nodeKey = *reinterpret_cast<const uint32_t*>(node + 0x08);
+            const uint32_t ca = *reinterpret_cast<const uint32_t*>(node + 0x48);
+            const uint32_t cb = *reinterpret_cast<const uint32_t*>(node + 0x4C);
+            const uint32_t count = ca ^ cb ^ static_cast<uint32_t>(node + 0x48);
+            if (count > 7) break;
+            for (uint32_t i = 0; i < count; ++i) {
+                const uint64_t field = node + 0x54 + 16ull * i;
+                const uint32_t ekey = *reinterpret_cast<const uint32_t*>(field + 8);
+                const uint32_t lo = *reinterpret_cast<const uint32_t*>(field) ^ ekey ^
+                                    static_cast<uint32_t>(field);
+                const uint32_t hi = *reinterpret_cast<const uint32_t*>(field + 4) ^ ekey ^
+                                    static_cast<uint32_t>(field);
+                const uint64_t hash = (static_cast<uint64_t>(hi) << 32) | lo;
+                Handler fn = *reinterpret_cast<Handler*>(node + 0x10 + 8ull * i);
+                const uint64_t fp = reinterpret_cast<uint64_t>(fn);
+                if (fp < codeLo || fp >= codeHi || !IsMappedExecutable(fp)) {
+                    ++rejected;
+                    continue;
+                }
+                MaskInsert(hash, fn);
+            }
+            const uint32_t xmask = nodeKey ^ static_cast<uint32_t>(node);
+            const uint32_t nlo = *reinterpret_cast<const uint32_t*>(node + 0x00) ^ xmask;
+            const uint32_t nhi = *reinterpret_cast<const uint32_t*>(node + 0x04) ^ xmask;
+            node = (static_cast<uint64_t>(nhi) << 32) | nlo;
+        }
+    }
+    Handler gh = FindMasked(kHashGetHashKey157);
+    if (!gh) return false;
+    NativeCallContext ctx;
+    ctx.Push("vrproof");
+    gh(&ctx);
+    const uint32_t got = ctx.GetResult<uint32_t>();
+    g_maskUsable = (got == Joaat("vrproof"));
+    return g_maskUsable;
 }
 
 } // namespace Invoker

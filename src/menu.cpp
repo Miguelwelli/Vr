@@ -393,7 +393,7 @@ void ActResetMods(int) {
 void ActUnloadPlugin(int) { g_requestUnload = true; }
 
 void ActInfo(int) {
-    NotifyText("VR Menu v1.2.5 | GTA V 1.00/1.05 (CUSA00411/419/880)\n"
+    NotifyText("VR Menu v1.3.0 | GTA V 1.00/1.05 (CUSA00411/419/880)\n"
                "Story Mode offline. Segure Direita + Quadrado.");
 }
 
