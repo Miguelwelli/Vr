@@ -4,9 +4,11 @@
 ; europeia (CUSA00411) e americana (CUSA00419). O GoldHEN carrega o
 ; plugin usando a secao que bate com o Title ID do jogo aberto -
 ; as linhas das duas secoes podem ficar juntas sem problema.
+; O ?autoload faz o GoldHEN carregar o plugin sozinho ao abrir o jogo
+; (sem ele, o plugin so carrega manualmente na pagina Plugins).
 
 [CUSA00411]
-/data/GoldHEN/plugins/gtav_menu105.prx
+/data/GoldHEN/plugins/gtav_menu105.prx?autoload
 
 [CUSA00419]
-/data/GoldHEN/plugins/gtav_menu105.prx
+/data/GoldHEN/plugins/gtav_menu105.prx?autoload
