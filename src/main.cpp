@@ -31,7 +31,7 @@
 #define PLUGIN_NAME "vr_menu"
 #define PLUGIN_DESC "Menu in-game (mods) para GTA V 1.00/1.05 - Story Mode"
 #define PLUGIN_AUTH "Vr"
-#define PLUGIN_VERSION_HEX 0x00010300 // 1.3.0
+#define PLUGIN_VERSION_HEX 0x00010301 // 1.3.1
 
 extern "C" {
 __attribute__((visibility("default"))) const char* g_pluginName = PLUGIN_NAME;
@@ -146,7 +146,7 @@ void GameTickHook(Invoker::NativeCallContext* ctx) {
     __atomic_store_n(&g_tickBusy, 0, __ATOMIC_RELEASE);
 }
 
-bool InstallHook(Invoker::Handler tickHandler, bool allowSwap) {
+bool InstallHook(Invoker::Handler tickHandler, bool allowSwap, uint64_t tickHash) {
     // Primary method: GoldHEN detour on the native handler function.
     Detour_Construct(&g_tickDetour, DetourMode_x64);
     LogFmt("hook: detouring handler at %p", reinterpret_cast<void*>(tickHandler));
@@ -169,7 +169,7 @@ bool InstallHook(Invoker::Handler tickHandler, bool allowSwap) {
     // Fallback: swap the handler pointer inside the registration table.
     uint64_t idx = 0;
     Invoker::Registration* node =
-        Invoker::FindSlot(Natives::H_IS_PLAYER_ONLINE, &idx);
+        Invoker::FindSlot(tickHash, &idx);
     if (!node || !node->handlers[idx]) {
         std::printf("[%s] tick hook: IS_PLAYER_ONLINE slot not found\n", PLUGIN_NAME);
         return false;
@@ -200,8 +200,9 @@ void* InitWorker(void*) {
     LogText("init: worker started (waiting for game boot)");
     sceKernelUsleep(3 * 1000 * 1000);
 
-    int mode = 0; // 1 = classico, 2 = mascarado (1.57)
+    int mode = 0; // 1 = classico (qualquer era), 2 = mascarado (1.57)
     Invoker::Handler tickHandler = nullptr;
+    uint64_t tickHash = Natives::H_IS_PLAYER_ONLINE;
     for (int attempt = 0; attempt < 30 && g_running; ++attempt) {
         int tableOk = Invoker::ProbeTable();
         LogFmt("init: classic probe attempt %d -> ok=%d table=0x%llx", attempt,
@@ -212,6 +213,32 @@ void* InitWorker(void*) {
             Invoker::Handler frameCount = Invoker::GetHandler(Natives::H_GET_FRAME_COUNT);
             if (tickHandler && hashKey && frameCount) { mode = 1; break; }
             tickHandler = nullptr;
+        }
+        if (!mode) {
+            // Eras classicas com hashes randomizados (1.37): candidatos por
+            // build encadeados dos crossmaps publicos; a validacao decide.
+            static const struct { const uint64_t* probes; int era; const char* label; } kCands[] = {
+                {Invoker::kProbesB393, 2, "b393"},
+                {Invoker::kProbesB463, 3, "b463"},
+                {Invoker::kProbesB505, 4, "b505"},
+            };
+            for (const auto& c : kCands) {
+                if (Invoker::TryEraClassic(c.probes)) {
+                    tickHandler = Invoker::GetHandler(c.probes[1]);
+                    Invoker::Handler hk = Invoker::GetHandler(c.probes[0]);
+                    Invoker::Handler fc = Invoker::GetHandler(c.probes[2]);
+                    LogFmt("init: era candidate %s table=0x%llx handlers=%d/%d/%d",
+                           c.label, (unsigned long long)Invoker::g_tableAddr,
+                           tickHandler ? 1 : 0, hk ? 1 : 0, fc ? 1 : 0);
+                    if (tickHandler && hk && fc) {
+                        Invoker::g_era = c.era;
+                        tickHash = c.probes[1];
+                        mode = 1;
+                        break;
+                    }
+                    tickHandler = nullptr;
+                }
+            }
         }
         if (Invoker::MaskedHookSignatureOk()) {
             bool ok = Invoker::BuildMaskedTable();
@@ -252,19 +279,20 @@ void* InitWorker(void*) {
         return nullptr;
     }
 
-    LogFmt("init: profile selected = %s", mode == 2 ? "masked-1.57" : "classic");
+    LogFmt("init: profile selected = %s era=%d", mode == 2 ? "masked-1.57" : "classic",
+           Invoker::g_era);
 
     bool hookOk = false;
     if (mode == 1) {
         std::printf("[%s] native table at %p (eboot base %p)\n", PLUGIN_NAME,
                     reinterpret_cast<void*>(Invoker::g_tableAddr),
                     reinterpret_cast<void*>(Invoker::g_ebootBase));
-        hookOk = InstallHook(tickHandler, true);
+        hookOk = InstallHook(tickHandler, true, tickHash);
     } else {
         hookOk = InstallHook(
             reinterpret_cast<Invoker::Handler>(Invoker::g_ebootBase +
                                                Invoker::kHookRva157),
-            false);
+            false, 0);
     }
     if (!hookOk) {
         LogText("init: HOOK INSTALL FAILED");
@@ -289,7 +317,7 @@ extern "C" __attribute__((visibility("default")))
 int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
     LogText("plugin_load: entered");
-    NotifyText("VR Menu v1.3.0: plugin_load chamado!");
+    NotifyText("VR Menu v1.3.1: plugin_load chamado!");
     std::printf("[GoldHEN] %s <%s\\Ver.0x%08x> %s\n", g_pluginName, PLUGIN_NAME,
                 (unsigned)g_pluginVersion, __func__);
     std::printf("[GoldHEN] Plugin Author(s): %s\n", PLUGIN_AUTH);

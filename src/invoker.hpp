@@ -603,4 +603,110 @@ inline bool BuildMaskedTable() {
     return g_maskUsable;
 }
 
+
+// --- perfis classicos alternativos (hashes randomizados por build) ---------
+inline constexpr uint64_t kProbesB393[5] = {0x398F092142D37E17ULL, 0x0AF1D13FCD3E5065ULL, 0xD313E4EFACD47B38ULL, 0x9F92518438215DD0ULL, 0x2C21286870CDCF47ULL};
+inline constexpr uint64_t kProbesB463[5] = {0xB793F1A0B6CC4AE1ULL, 0x1162FE3C5A637040ULL, 0xA152BE858C442B26ULL, 0xA16EC202D9D35357ULL, 0x7EEA32490EAB9FA4ULL};
+inline constexpr uint64_t kProbesB505[5] = {0x8DAF7A748E41AD46ULL, 0x98465343DD18A1F7ULL, 0x5CE96B2C9C8B727FULL, 0x81873881071CD9FEULL, 0x0AD1CA312687609DULL};
+
+static const uint8_t kPatLookupBytes[] = {0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0x48, 0x8B, 0x14, 0xFA, 0xE8, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x75, 0x0A};
+static const uint8_t kPatLookupMask[] = {1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1};
+static const uint8_t kPatInitBytes[] = {0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53, 0x4C, 0x8D, 0x35, 0, 0, 0, 0, 0x49, 0x8B, 0x9E, 0x30, 0x05, 0x00, 0x00};
+static const uint8_t kPatInitMask[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1};
+
+inline int ValidateTableAtEra(uint64_t tableAddr, const uint64_t* probes) {
+    int found = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (FindInTable(tableAddr, probes[i])) ++found;
+    }
+    return found;
+}
+
+// Localiza a tabela por padroes LEA RIP-relativos genericos do RAGE
+// (lookup-generico e init), validando cada alvo com as probes da era.
+inline bool LocateTableByPattern(const uint64_t* probes, uint64_t* outTable) {
+    struct Pat { const uint8_t* bytes; const uint8_t* mask; uint32_t len; int32_t dispOff; uint32_t insnLen; };
+    static const Pat kPats[] = {
+        {kPatLookupBytes, kPatLookupMask, 21, 3, 7},
+        {kPatInitBytes, kPatInitMask, 21, 10, 14},
+    };
+    if (!g_ebootBase) return false;
+    Segment segs[16];
+    const int nseg = ModuleSegments(segs, 16);
+    for (const Pat& pat : kPats) {
+        for (int si = 0; si < nseg; ++si) {
+            if (!(segs[si].flags & 1)) continue; // PF_X
+            const uint64_t begin = segs[si].begin;
+            const uint64_t end = segs[si].end;
+            if (end <= begin || end - begin > 0x20000000ULL) continue;
+            for (uint64_t p = begin; p + pat.len <= end; ++p) {
+                const uint8_t* at = reinterpret_cast<const uint8_t*>(p);
+                if (at[0] != pat.bytes[0]) continue;
+                bool match = true;
+                for (uint32_t i = 1; i < pat.len; ++i) {
+                    if (pat.mask[i] && at[i] != pat.bytes[i]) { match = false; break; }
+                }
+                if (!match) continue;
+                const int32_t disp = *reinterpret_cast<const int32_t*>(p + pat.dispOff);
+                const uint64_t target = p + pat.insnLen + static_cast<uint64_t>(
+                    static_cast<int64_t>(disp));
+                if (ValidateTableAtEra(target, probes) >= 3) {
+                    *outTable = target;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// Varredura classica parametrizada (probes de uma era especifica).
+inline uint64_t ScanForTableWith(uint64_t isoHash, const uint64_t* probes) {
+    if (!g_ebootBase) return 0;
+    Segment segs[16];
+    const int nseg = ModuleSegments(segs, 16);
+    const uint64_t bucket = isoHash & 0xFF;
+    for (int si = 0; si < nseg; ++si) {
+        if (!(segs[si].flags & 2)) continue; // PF_W
+        const uint64_t begin = segs[si].begin;
+        const uint64_t end = segs[si].end;
+        if (end <= begin || end - begin > 0x20000000ULL) continue;
+        for (uint64_t cand = begin; cand + 256 * 8 <= end; cand += 8) {
+            if ((cand & 0xFFFULL) == 0 && !IsMappedReadable(cand)) {
+                cand += 0x1000ULL - 8;
+                continue;
+            }
+            Registration** buckets = reinterpret_cast<Registration**>(cand);
+            Registration* node = buckets[bucket];
+            const uint64_t na = reinterpret_cast<uint64_t>(node);
+            if (!PtrLooksValid(na)) continue;
+            if (!IsMappedReadable(na)) continue;
+            const uint64_t count = node->numEntries;
+            if (count == 0 || count > 7) continue;
+            bool has = false;
+            for (uint64_t i = 0; i < count; ++i) {
+                if (node->hashes[i] == isoHash) { has = true; break; }
+            }
+            if (!has) continue;
+            if (ValidateTableAtEra(cand, probes) >= 3) return cand;
+        }
+    }
+    return 0;
+}
+
+// Tenta localizar+validar a tabela para um conjunto de probes de era.
+inline bool TryEraClassic(const uint64_t* probes) {
+    uint64_t t = 0;
+    if (LocateTableByPattern(probes, &t)) {
+        g_tableAddr = t;
+        return true;
+    }
+    t = ScanForTableWith(probes[1], probes);
+    if (t) {
+        g_tableAddr = t;
+        return true;
+    }
+    return false;
+}
+
 } // namespace Invoker
