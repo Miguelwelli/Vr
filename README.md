@@ -9,7 +9,7 @@ navegável pelo controle, no **Modo História**.
 | Console | PS4 desbloqueado |
 | Firmware PS4 | **13.52** |
 | Jailbreak / HEN | **GoldHEN 2.4b18.11 ou mais novo** (com Plugin Loader ligado) |
-| Jogo | Grand Theft Auto V, app-version **01.05 / 01.37** |
+| Jogo | Grand Theft Auto V, app-version **01.05 / 01.38** |
 | Title IDs | `CUSA00411` (EU) · `CUSA00419` (US) · `CUSA00880` (JP) |
 
 > ⚠️ **Uso somente no Modo História, offline.** Nunca abra este menu no
@@ -42,10 +42,10 @@ Veja [Compilando](#compilando) abaixo.
    ```
    *(Use `CUSA00411` se a sua cópia for a europeia.)*
 
-4. Abra o GTA V (versão **01.05 ou 01.37**) e entre no **Modo História**.
-5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.0: plugin carregado.
+4. Abra o GTA V (versão **01.05 ou 01.38**) e entre no **Modo História**.
+5. Devem aparecer as notificações *"GTAV_Menu_105 v1.06.1: plugin carregado.
    Procurando tabela de natives..."* e, ao terminar,
-   *"GTAV_Menu_105 v1.06.0 carregado (CUSA00411 01.37)! Aperte o Touchpad p/ abrir o menu."*
+   *"GTAV_Menu_105 v1.06.1 carregado (CUSA00411 01.38)! Aperte o Touchpad p/ abrir o menu."*
 6. **Aperte o Touchpad** (ou segure **L1** e aperte **Direita**) para abrir/fechar o menu.
 
 ### Controles
@@ -56,7 +56,7 @@ Veja [Compilando](#compilando) abaixo.
 | Confirmar / ligar-desligar | **X** |
 | Ajustar lista | **Esquerda / Direita** |
 | Voltar / sair | **O** |
-| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `g137` = build atual; desligável em Definições) |
+| Diagnóstico de botões | Caixa no canto superior esquerdo mostra os IDs de controle disparados (tag `g138` = build atual; desligável em Definições) |
 
 > Enquanto o menu está aberto, os controles do personagem são
 > desabilitados (ele não anda/luta atrás do menu) e voltam ao fechar.
@@ -116,7 +116,7 @@ e compila o `.prx` a cada push/pull request.
 1. **Entrada correta de plugin GoldHEN**: `module_start/stop` vazios e
    todo o trabalho em `plugin_load` (padrão oficial do repositório
    GoldHEN_Plugins_Repository). Uma thread de init espera o boot do jogo.
-2. **Confere título e versão** (`CUSA00411/419/880`, app `01.05`/`01.37`) via
+2. **Confere título e versão** (`CUSA00411/419/880`, app `01.05`/`01.38`) via
    `sys_sdk_proc_info`. Se a versão detectada for outra, ele avisa e
    **encerra sem instalar hook nenhum**.
 3. **Localiza a tabela de natives em runtime** — nada de offsets fixos
@@ -150,7 +150,7 @@ e compila o `.prx` a cada push/pull request.
 | Sintoma | O que conferir |
 |---|---|
 | Nenhuma notificação ao abrir o GTA | Plugin Loader ligado? `.prx` em `/data/GoldHEN/plugins/`? Seção do `plugins.ini` com o Title ID **exato** da sua cópia? GoldHEN reativado após ligar o PS4? |
-| Notificação "hashes desta versão não são reconhecidos" | A tabela foi encontrada, mas esta build usa hashes randomizados por título (crossmap pendente dela). Envie o log `/data/GoldHEN/gtav_menu105.log` (linhas "amostra de hashes"). |
+| Notificação "hashes desta versão não são reconhecidos" | A tabela foi encontrada, mas esta build usa hashes randomizados sem crossmap ainda (ex.: **01.37**; a **01.38** já vem com crossmap). Na 01.37, envie o log `/data/GoldHEN/gtav_menu105.log` (linhas "amostra de hashes"). |
 | Notificação "não localizei a tabela de natives" | Envie o conteúdo de `/data/GoldHEN/gtav_menu105.log`. As linhas `candidato (...) aceitavel=0/1` mostram o que foi encontrado. |
 | Menu não abre | Você está no Modo História com o mundo carregado? Aperte o **Touchpad** uma vez (não segure — aperte e solte). Dá para trocar a tecla em Definições. |
 | Jogo fecha (crash) ao abrir | Desabilite a linha do plugin no `plugins.ini` e reabra o jogo: se parar, mande o log. Nunca jogue online para "testar". |

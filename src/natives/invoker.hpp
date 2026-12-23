@@ -120,6 +120,8 @@ public:
     // Versao do jogo detectada (105, 137 ou 0): habilita a traducao
     // de hashes day-1 -> atuais via crossmap da build (so' 1.37+).
     static void SetDetectedVersion(int version100x);
+    // day-1 -> hash atual da build detectada (uso do gate de checks).
+    static uint64_t TranslateForLookup(uint64_t hash) { return TranslateHash(hash); }
 
     template <typename R, typename... Args>
     static R Invoke(uint64_t hash, Args... args) {

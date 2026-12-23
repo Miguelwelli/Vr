@@ -1,5 +1,6 @@
 #include "natives/invoker.hpp"
 #include "natives/crossmap137.hpp"
+#include "natives/crossmap138.hpp"
 
 namespace Natives {
 
@@ -34,9 +35,11 @@ void Invoker::SetDetectedVersion(int version100x) { g_version100x = version100x;
 
 uint64_t Invoker::TranslateHash(uint64_t hash) {
     // 01.05 (e versao desconhecida): hashes day-1 direto na tabela.
-    // 01.37: traduz via crossmap da build (pode estar vazio ate um
-    // dump 1.37 ser confirmado - nesse caso vira identidade e a
-    // validacao de hashes criticos decide se a build serve).
+    // 01.38: crossmap real (PliskinDev) - a Rockstar randomiza por
+    // titulo. IS_PLAYER_ONLINE nao esta no mapa porque e' nativo de
+    // sistema (hash invariante entre builds): identidade esta certa.
+    // 01.37: crossmap ainda vazio (sem dump publico confirmado).
+    if (g_version100x == 138) return Crossmap138Translate(hash);
     if (g_version100x == 137) return Crossmap137Translate(hash);
     return hash;
 }

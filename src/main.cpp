@@ -153,6 +153,7 @@ bool VersionMatches(const char* version) {
 // 105 / 137 / 0 conforme a string de versao detectada (pro crossmap).
 int ParseVersion100x(const char* version) {
     if (!version || !*version) return 0;
+    if (std::strstr(version, "01.38") || std::strstr(version, "1.38")) return 138;
     if (std::strstr(version, "01.37") || std::strstr(version, "1.37")) return 137;
     if (std::strstr(version, "01.05") || std::strstr(version, "1.05")) return 105;
     return 0;
@@ -182,7 +183,10 @@ bool TableHasCriticalNatives(uintptr_t table, const MemoryAccess& mem) {
         0xFE99B66D079CF6BCULL,                      // DISABLE_CONTROL_ACTION
     };
     for (uint64_t hash : kCritical) {
-        if (!FindNativeHandler(table, mem, hash)) return false;
+        // Builds randomizadas (1.37+): procurar pelo hash ATUAL da
+        // build detectada (crossmap), nao pelo day-1.
+        const uint64_t current = Natives::Invoker::TranslateForLookup(hash);
+        if (!FindNativeHandler(table, mem, current)) return false;
     }
     return true;
 }
@@ -203,7 +207,7 @@ int CountResolvedNatives(uintptr_t table, const MemoryAccess& mem) {
     };
     int found = 0;
     for (uint64_t hash : kExtended) {
-        if (FindNativeHandler(table, mem, hash)) ++found;
+        if (FindNativeHandler(table, mem, Natives::Invoker::TranslateForLookup(hash))) ++found;
     }
     return found;
 }
@@ -389,7 +393,7 @@ void* InitWorker(void*) {
         // Fora das versoes testadas: tenta mesmo assim - a varredura e
         // a validacao completa de hashes (com crossmap por versao)
         // decidem se esta build serve, sem instalar nada as cegas.
-        Platform::Log("versao %s nao consta nas testadas (01.05/01.37) - tentando; validacao decide",
+        Platform::Log("versao %s nao consta nas testadas (01.05/01.38) - tentando; validacao decide",
                       proc.version);
     }
 
@@ -456,7 +460,7 @@ void* InitWorker(void*) {
     Platform::Notify("%s v%s carregado (%s %s) [%s]!\n%s",
                      Config::kPluginName, Config::kPluginVersionStr,
                      proc.title_id[0] ? proc.title_id : "GTA V",
-                     proc.version[0] ? proc.version : "01.05/01.37",
+                     proc.version[0] ? proc.version : "01.05/01.38",
                      Config::kBuildTag, Config::kOpenHint);
     return nullptr;
 }
