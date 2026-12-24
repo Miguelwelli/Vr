@@ -18,10 +18,10 @@ BUILD_FOLDER := build
 TARGET      := $(BUILD_FOLDER)/$(OUTPUT_PRX)$(TYPE).prx
 TARGET_ELF  := $(BUILD_FOLDER)/$(OUTPUT_PRX)$(TYPE).elf
 
-# Libraries linked into the ELF. -lScePad is required: without it the
-# scePad* symbols stay undefined and the link fails. plugin_load also
-# preloads libScePad.sprx before installing the pad hooks.
-LIBS := -lSceLibcInternal -lSceVideoOut -lScePad -lGoldHEN_Hook -lkernel -lSceSysmodule
+# Libraries linked into the ELF. Pad functions are NOT linked: they are
+# resolved at runtime with sys_dynlib_dlsym after plugin_load preloads
+# libScePad.sprx, so the PRX has no hard dependency on libScePad at load.
+LIBS := -lSceLibcInternal -lSceVideoOut -lGoldHEN_Hook -lkernel -lSceSysmodule
 
 EXTRAFLAGS := $(DEBUG_FLAGS) $(LOG_TYPE) -fcolor-diagnostics -Wall
 

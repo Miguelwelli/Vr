@@ -493,25 +493,79 @@ static void parse_elf(void)
 /* ------------------------------------------------------------------ */
 /* init / shutdown                                                     */
 /* ------------------------------------------------------------------ */
+/* Kernel-mediated ELF probe: never faults, even on a bad address. */
+static int k_is_elf(uint64_t addr)
+{
+    uint8_t m[4];
+    if (!addr)
+        return 0;
+    if (mem_read(addr, m, 4) != 0)
+        return 0;
+    return memcmp(m, "\x7F""ELF", 4) == 0;
+}
+
+/* Resolve a trustworthy image base: prefer the caller's candidate
+ * (proc_info.base_address), fall back to the module list (game_patch /
+ * apollo-ps4 pattern: first module = eboot). Every candidate is verified
+ * with a kernel read before anything dereferences it. */
+static uint64_t find_base(uint64_t prefer)
+{
+    if (k_is_elf(prefer)) {
+        final_printf("base candidate 0x%lx ok\n", prefer);
+        return prefer;
+    }
+    final_printf("base candidate 0x%lx rejected, trying module list\n", prefer);
+
+    OrbisKernelModule handles[256];
+    size_t n = 0;
+    if (sceKernelGetModuleList(handles, sizeof(handles), &n) != 0) {
+        final_printf("sceKernelGetModuleList failed\n");
+        return 0;
+    }
+    final_printf("numModules: %lu\n", (unsigned long)n);
+
+    uint64_t first_elf = 0;
+    for (size_t i = 0; i < n && i < 256; i++) {
+        OrbisKernelModuleInfo mi;
+        memset(&mi, 0, sizeof(mi));
+        mi.size = sizeof(mi);
+        if (sceKernelGetModuleInfo(handles[i], &mi) != 0)
+            continue;
+        uint64_t b = (uint64_t)(uintptr_t)mi.segmentInfo[0].address;
+        final_printf("module[%d] %s base=0x%lx\n", (int)i, mi.name, b);
+        if (strcmp(mi.name, "eboot.bin") == 0 && k_is_elf(b))
+            return b;
+        if (!first_elf && k_is_elf(b))
+            first_elf = b;
+    }
+    if (first_elf) {
+        final_printf("using first ELF module base 0x%lx\n", first_elf);
+        return first_elf;
+    }
+    final_printf("no valid image base found\n");
+    return 0;
+}
+
 int game_init(uint64_t module_base)
 {
-    g_base = module_base;
     g_hp_ok = g_super_ok = g_gold_ok = g_cave_ok = 0;
     g_gold_on = 0;
     g_site_hp = g_site_super = 0;
     g_cave = 0;
     g_loadout_n = 0;
     g_weapon_mode = -1;
+    g_base = 0;
     memset(g_version, 0, sizeof(g_version));
 
     struct proc_info pi;
     if (sys_sdk_proc_info(&pi) == 0) {
         strncpy(g_version, pi.version, sizeof(g_version) - 1);
-        final_printf("game: %s ver %s base 0x%lx\n", pi.titleid, pi.version, module_base);
+        final_printf("game: %s ver %s\n", pi.titleid, pi.version);
     }
 
+    g_base = find_base(module_base);
     if (!g_base) {
-        final_printf("game_init: no module base\n");
+        final_printf("game_init: no valid image base\n");
         return -1;
     }
 

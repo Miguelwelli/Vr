@@ -68,11 +68,18 @@ Controles com o menu aberto:
    *Enable PS4 Payloads / Enable Plugins* (o nome varia por versão).
 4. **Reinicie o jogo totalmente** (Options → Fechar jogo) depois de mexer no
    `plugins.ini` — o GoldHEN só lê o ini na inicialização do jogo.
-5. **Log em arquivo**: o plugin grava tudo em
-   **`/data/GoldHEN/cuphead_prx.log`** (acesso via FTP). Interpretando:
-   - Arquivo **não existe** → o plugin não foi carregado (revise 1–4).
+5. **Log em arquivo**: o plugin grava tudo em (qualquer um que conseguir
+   criar recebe o log — confira os três, via FTP):
+   - **`/data/GoldHEN/cuphead_prx.log`**
+   - **`/tmp/cuphead_prx.log`**
+   - **`/data/GoldHEN/plugins/cuphead_prx.log`**
+
+   Interpretando:
+   - **Nenhum dos três existe** → o plugin não foi carregado (revise 1–4).
    - Existe e termina com `=== cuphead_prx plugin_load OK ===` → carregou;
      me mande o conteúdo se o menu ainda não abrir.
+   - Existe e termina com `game_init OK` → tudo ativo; se ainda faltar
+     notificação/menu, o conteúdo diz onde parou.
 6. **Teste de baseline**: carregue outro plugin conhecido (ex.
    `game_patch.prx` do GoldHEN_Plugins_Repository) no mesmo `plugins.ini`
    para confirmar que carregamento de plugins está funcionando no seu console.
@@ -85,9 +92,17 @@ Controles com o menu aberto:
   aponta para `/data/GoldHEN/plugins/cuphead_prx.prx`; renomeie o arquivo no
   console para **exatamente** `cuphead_prx.prx` (sem `_final`, sem `.prx`
   duplicado).
-- Se o nome já está certo: me mande (a) o texto/foto da mensagem de erro,
-  (b) a lista de arquivos de `/data/GoldHEN/plugins/`, (c) o conteúdo do
-  `/data/GoldHEN/cuphead_prx.log` (se existir).
+- Se o nome já está certo: me mande (a) o texto/foto da mensagem de erro
+  **com o código exato** (ex.: `CE-34878-0`), (b) a lista de arquivos de
+  `/data/GoldHEN/plugins/`, (c) o conteúdo de qualquer um dos três logs
+  listados acima (se existirem).
+- **Sucessos outros plugins?** Se você tinha `[default]` no `plugins.ini`
+  (game_patch, frame_logger, gamepad_helper…), o bloco novo substituiu o
+  arquivo inteiro — para voltá-los, acrescente:
+  ```ini
+  [default]
+  /data/GoldHEN/plugins/game_patch.prx
+  ```
 - Para voltar ao estado normal enquanto isso, comente as linhas do plugin no
   `plugins.ini` com `;` — o jogo volta a abrir sem o menu.
 

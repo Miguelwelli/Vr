@@ -4,9 +4,17 @@
 #include "plugin_common.h"
 #include <Common.h>
 
-#define PLUGIN_LOG_PATH "/data/GoldHEN/cuphead_prx.log"
+/* Tried in order; every path that opens receives the log lines (the game
+ * process may not be allowed to create files under /data/GoldHEN). */
+static const char *const PLUGIN_LOG_PATHS[] = {
+    "/data/GoldHEN/cuphead_prx.log",
+    "/tmp/cuphead_prx.log",
+    "/data/GoldHEN/plugins/cuphead_prx.log",
+};
+#define PLUGIN_LOG_N (sizeof(PLUGIN_LOG_PATHS) / sizeof(PLUGIN_LOG_PATHS[0]))
 
-static FILE *s_logfile;
+static FILE *s_logs[PLUGIN_LOG_N];
+static int s_logs_opened;
 
 void plugin_log_file(const char *fmt, ...)
 {
@@ -18,11 +26,16 @@ void plugin_log_file(const char *fmt, ...)
 
     klog("%s", buf);
 
-    if (!s_logfile)
-        s_logfile = fopen(PLUGIN_LOG_PATH, "a");
-    if (s_logfile) {
-        fputs(buf, s_logfile);
-        fflush(s_logfile);
+    if (!s_logs_opened) {
+        s_logs_opened = 1;
+        for (size_t i = 0; i < PLUGIN_LOG_N; i++)
+            s_logs[i] = fopen(PLUGIN_LOG_PATHS[i], "a");
+    }
+    for (size_t i = 0; i < PLUGIN_LOG_N; i++) {
+        if (s_logs[i]) {
+            fputs(buf, s_logs[i]);
+            fflush(s_logs[i]);
+        }
     }
 }
 
