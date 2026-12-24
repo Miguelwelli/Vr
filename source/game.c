@@ -1,14 +1,17 @@
-/* Cuphead (CUSA20469 / CUSA20499) game integration.
+/* Cuphead game integration (CUSA20469 01.01, CUSA20499 01.04/01.05).
  *
  * Address model (same as GoldHEN game_patch / cheat repository):
  *   runtime_addr = module_base + image_relative_offset
  *
- * Sites are first tried at their known image-relative offsets for Cuphead 01.01,
- * then located by exact byte pattern so other builds keep working when the code
- * is unchanged. Every write is expect-gated: we only patch when the original
- * bytes are exactly where we expect them, so a wrong build fails closed.
+ * Robustness rules:
+ *  - every direct read stays INSIDE a PT_LOAD segment (PS4 images have
+ *    multi-GB holes between segments; linear scans across them fault);
+ *  - everything else goes through sys_sdk_proc_rw (kernel, never faults);
+ *  - sites are matched against known original bytes (expect-gate) and
+ *    patched per detected cheat variant; unknown builds fail closed.
  *
- * Cheat bytes/offsets credit: GoldHEN/GoldHEN_Cheat_Repository (cheats by Saso).
+ * Cheat bytes/offsets credit: GoldHEN/GoldHEN_Cheat_Repository
+ * (01.01 by Saso, 01.04/01.05 by Celogamez).
  */
 #include "game.h"
 #include "plugin_common.h"
@@ -33,28 +36,87 @@ typedef struct {
 
 #define PT_LOAD 1
 #define PF_X    1
-#define PF_W    2
 
 /* ------------------------------------------------------------------ */
-/* known Cuphead 01.01 image-relative offsets                           */
+/* cheat variants                                                      */
 /* ------------------------------------------------------------------ */
-#define OFF_SITE_HP     0x806D180BULL /* sub r12d,r11d; mov [r14+0x6C],r12d (8) */
-#define OFF_SITE_SUPER  0x8073460CULL /* vmovss [rax+0x74],xmm0 (5)             */
-#define OFF_SITE_GOLD   0x806CEE94ULL /* sub eax,ecx; mov [r14+0x10],eax (6)    */
-#define OFF_CAVE_GOLD   0x1583C80ULL  /* published gold cave (16 bytes)         */
 
-static const uint8_t ORIG_HP[8]    = { 0x44, 0x0F, 0x49, 0xE3, 0x45, 0x89, 0x66, 0x6C };
-static const uint8_t ORIG_SUPER[5] = { 0xC5, 0xFA, 0x11, 0x40, 0x74 };
-static const uint8_t ORIG_GOLD[6]  = { 0x29, 0xC8, 0x41, 0x89, 0x46, 0x10 };
-static const uint8_t ON_GOLD_SITE[6] = { 0xE9, 0xE7, 0x4D, 0xEB, 0x80, 0x90 };
-static const uint8_t ON_GOLD_CAVE[16] = {
-    0x29, 0xC8, 0xB8, 0x32, 0x00, 0x00, 0x00, 0x41,
-    0x89, 0x46, 0x10, 0xE9, 0x0A, 0xB2, 0x14, 0x7F
+/* HP site: sub/cmov + mov [r14+cur], r12d  (8 bytes) */
+struct hp_variant {
+    uint64_t known;      /* image-relative known address (fast path)  */
+    uint8_t orig[8];     /* original site bytes (expect-gate)         */
+    uint8_t restore[8];  /* mov r12d,[r14+max]; mov [r14+cur],r12d    */
+    int max_off, cur_off;
+    const char *name;
 };
+static const struct hp_variant HP_VARS[] = {
+    { 0x806D180BULL,
+      { 0x44, 0x0F, 0x49, 0xE3, 0x45, 0x89, 0x66, 0x6C },
+      { 0x45, 0x8B, 0x66, 0x68, 0x45, 0x89, 0x66, 0x6C },
+      0x68, 0x6C, "01.01" },
+    { 0x80931C8BULL,
+      { 0x44, 0x0F, 0x49, 0xE3, 0x45, 0x89, 0x66, 0x74 },
+      { 0x45, 0x8B, 0x66, 0x70, 0x45, 0x89, 0x66, 0x74 },
+      0x70, 0x74, "01.05" },
+};
+#define HP_N ((int)(sizeof(HP_VARS) / sizeof(HP_VARS[0])))
+
+/* Super site: vmovss [reg+field], xmm0 */
+struct sup_variant {
+    uint64_t known;
+    uint8_t orig[8];
+    int orig_len;
+    int reg;             /* 0 = rax, 1 = rbx */
+    uint8_t field;
+    const char *name;
+};
+static const struct sup_variant SUP_VARS[] = {
+    { 0x8073460CULL, { 0xC5, 0xFA, 0x11, 0x40, 0x74 }, 5, 0, 0x74, "01.01" },
+    { 0x80A70CFCULL, { 0xC5, 0xFA, 0x11, 0x80, 0x98, 0x00, 0x00, 0x00 }, 8, 0, 0x98, "01.04" },
+    { 0x809317F0ULL, { 0xC5, 0xFA, 0x11, 0x83, 0x98, 0x00, 0x00, 0x00 }, 8, 1, 0x98, "01.05" },
+};
+#define SUP_N ((int)(sizeof(SUP_VARS) / sizeof(SUP_VARS[0])))
+
+/* Gold: static published patches (site -> jump to published cave) */
+struct gold_variant {
+    uint64_t site;
+    uint8_t orig[10], on[10];
+    int len;
+    uint64_t cave;
+    uint8_t cave_bytes[24];
+    int cave_len;
+    const char *name;
+};
+static const struct gold_variant GOLD_VARS[] = {
+    { 0x806CEE94ULL,
+      { 0x29, 0xC8, 0x41, 0x89, 0x46, 0x10 },
+      { 0xE9, 0xE7, 0x4D, 0xEB, 0x80, 0x90 }, 6,
+      0x1583C80ULL,
+      { 0x29, 0xC8, 0xB8, 0x32, 0x00, 0x00, 0x00, 0x41, 0x89, 0x46, 0x10,
+        0xE9, 0x0A, 0xB2, 0x14, 0x7F }, 16, "01.01" },
+    { 0x80990D3AULL,
+      { 0x29, 0xC8, 0x41, 0x89, 0x46, 0x10 },
+      { 0xE9, 0xD1, 0xF1, 0x2C, 0xFF, 0x90 }, 6,
+      0x7FC5FF10ULL,
+      { 0x29, 0xC8, 0x41, 0xC6, 0x46, 0x10, 0x3C, 0xE9, 0x24, 0x0E, 0xD3, 0x00 },
+      12, "01.04" },
+    { 0x8056F72FULL,
+      { 0x0F, 0x84, 0x97, 0x03, 0x00, 0x00, 0x48, 0x63, 0x58, 0x10 },
+      { 0xE9, 0xAC, 0x81, 0x01, 0x81, 0x90, 0x90, 0x90, 0x90, 0x90 }, 10,
+      0x15878E0ULL,
+      { 0x0F, 0x84, 0xE0, 0x81, 0xFE, 0x7E, 0xC7, 0x40, 0x10, 0x3C, 0x00, 0x00,
+        0x00, 0x48, 0x63, 0x58, 0x10, 0xE9, 0x43, 0x7E, 0xFE, 0x7E }, 22, "01.05" },
+};
+#define GOLD_N ((int)(sizeof(GOLD_VARS) / sizeof(GOLD_VARS[0])))
 
 /* regions used by the published cheats - never place our cave over them */
 static const uint64_t FORBIDDEN_CAVES[] = {
-    0x1583AA0ULL, 0x1583B00ULL, 0x1583C10ULL, 0x1583C80ULL
+    /* 01.01 */
+    0x1583AA0ULL, 0x1583B00ULL, 0x1583C10ULL, 0x1583C80ULL,
+    /* 01.04 */
+    0x7FC5FE80ULL, 0x7FC5FEB0ULL, 0x7FC5FF10ULL, 0x7FC5FF50ULL,
+    /* 01.05 */
+    0x1587770ULL, 0x15878E0ULL, 0x1587A50ULL, 0x1587DB0ULL,
 };
 #define FORBIDDEN_PAD 0x100ULL
 
@@ -70,35 +132,38 @@ static const char *WEAPON_NAMES[5] = {
     "Peashooter", "Spread", "Charge", "Roundabout", "Lobber"
 };
 
-/* One cave block found as a zero run in an executable segment:
- *
+/* cave layout (fixed slots; only present variants get code):
  *   +0  : uint64 captured player object
  *   +8  : uint8  flags (bit0 = god, bit1 = infinite super)
- *   +16 : HP code      (39 bytes)
- *   +55 : super code   (40 bytes)
- *   total 95 bytes, we require a 112-byte zero run
- *
- * The cave writes to its own data block at runtime, so install() marks the
- * cave page RWX with sceKernelMprotect (same trick the GoldHEN SDK detours
- * use when patching code pages).
+ *   +16 : HP code      (39 bytes, orig always 8)
+ *   +55 : super code   (35 + orig_len bytes: 40 or 43)
+ *   total <= 98 bytes, we require a 128-byte zero run
  */
 #define CAVE_DATA   0ULL
 #define CAVE_HP     16ULL
 #define HP_LEN      39ULL
 #define CAVE_SUPER  (CAVE_HP + HP_LEN)   /* 55 */
-#define SUPER_LEN   40ULL
-#define CAVE_TOTAL  (CAVE_SUPER + SUPER_LEN) /* 95 */
-#define CAVE_NEED   112ULL
+#define SUP_MAX_LEN 43ULL
+#define CAVE_TOTAL  (CAVE_SUPER + SUP_MAX_LEN) /* 98 */
+#define CAVE_NEED   128ULL
 
 /* ------------------------------------------------------------------ */
 /* state                                                               */
 /* ------------------------------------------------------------------ */
 static uint64_t g_base;             /* runtime image base                */
 static uint64_t g_extent;           /* image extent from ELF phdrs       */
-static uint64_t g_exec_lo, g_exec_hi;
 static int      g_have_elf;
+static struct {
+    uint64_t lo, hi;                /* image-relative PT_LOAD range      */
+    uint32_t flags;
+} g_segs[16];
+static int g_nseg;
+
+static int      g_hp_idx = -1;      /* detected HP variant (-1 = none)   */
+static int      g_sup_idx = -1;     /* detected super variant            */
 static uint64_t g_site_hp, g_site_super;
 static int      g_hp_ok, g_super_ok, g_gold_ok, g_cave_ok;
+static int      g_gold_idx = -1;    /* detected gold variant             */
 static int      g_gold_on;
 static uint64_t g_cave;             /* image-rel of our cave (code+data) */
 static char     g_version[8];
@@ -154,34 +219,41 @@ static int mem_write(uint64_t addr, const void *buf, uint64_t n)
     return 0;
 }
 
-/* trusted read inside the game image (direct when ELF bounds are known) */
+/* image-relative address inside a known PT_LOAD segment? */
+static int in_seg(uint64_t imgrel, uint64_t n)
+{
+    for (int i = 0; i < g_nseg; i++)
+        if (imgrel >= g_segs[i].lo && imgrel + n <= g_segs[i].hi)
+            return 1;
+    return 0;
+}
+
+/* Read inside the game image: direct only inside a mapped segment,
+ * kernel read otherwise (holes, no-ELF case) - never faults. */
 static int img_read(uint64_t imgrel, void *buf, uint64_t n)
 {
     if (!g_base)
         return -1;
-    if (!g_have_elf)
-        return mem_read(g_base + imgrel, buf, n);
-    if (imgrel + n > g_extent)
-        return -1;
-    memcpy(buf, (const void *)(g_base + imgrel), (size_t)n);
-    return 0;
+    if (g_have_elf && in_seg(imgrel, n)) {
+        memcpy(buf, (const void *)(g_base + imgrel), (size_t)n);
+        return 0;
+    }
+    return mem_read(g_base + imgrel, buf, n);
 }
 
 static int img_write(uint64_t imgrel, const void *buf, uint64_t n)
 {
     if (!g_base)
         return -1;
-    if (g_have_elf && imgrel + n > g_extent)
-        return -1;
     return mem_write(g_base + imgrel, buf, n);
 }
 
 /* ------------------------------------------------------------------ */
-/* scanning                                                            */
+/* scanning (always within a single segment)                           */
 /* ------------------------------------------------------------------ */
 static uint64_t find_bytes(uint64_t lo, uint64_t hi, const uint8_t *pat, uint64_t n)
 {
-    if (!g_base || hi < lo || hi > g_extent || lo + n > hi)
+    if (!g_base || hi < lo || lo + n > hi)
         return 0;
     const uint8_t *hay = (const uint8_t *)(g_base + lo);
     uint64_t end = hi - n;
@@ -192,19 +264,31 @@ static uint64_t find_bytes(uint64_t lo, uint64_t hi, const uint8_t *pat, uint64_
     return 0;
 }
 
-static uint64_t locate_site(uint64_t known, const uint8_t *orig, uint64_t n)
+/* Find orig bytes: known offset first (kernel check), then per-segment
+ * scan (exec segments first). Never walks across segment holes. */
+static int find_site(const uint8_t *orig, uint64_t n, uint64_t known, uint64_t *out)
 {
     if (known) {
         uint8_t cur[16];
-        if (mem_read(g_base + known, cur, n) == 0 && memcmp(cur, orig, (size_t)n) == 0)
-            return known;
+        if (mem_read(g_base + known, cur, n) == 0 && memcmp(cur, orig, (size_t)n) == 0) {
+            *out = known;
+            return 1;
+        }
     }
     if (!g_have_elf)
         return 0;
-    uint64_t hit = find_bytes(g_exec_lo, g_exec_hi, orig, n);
-    if (hit)
-        return hit;
-    return find_bytes(0, g_extent, orig, n);
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < g_nseg; i++) {
+            if (pass == 0 && !(g_segs[i].flags & PF_X))
+                continue;
+            uint64_t hit = find_bytes(g_segs[i].lo, g_segs[i].hi, orig, n);
+            if (hit) {
+                *out = hit;
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
 static int in_forbidden(uint64_t start, uint64_t len)
@@ -217,34 +301,31 @@ static int in_forbidden(uint64_t start, uint64_t len)
     return 0;
 }
 
-/* CAVE_NEED consecutive zero bytes inside an executable segment */
+/* CAVE_NEED consecutive zero bytes inside one executable segment */
 static uint64_t find_cave(void)
 {
     if (!g_have_elf)
         return 0;
-    uint64_t run = 0;
-    for (uint64_t a = g_exec_lo; a + CAVE_NEED <= g_exec_hi; a++) {
-        uint8_t b = *(const uint8_t *)(g_base + a);
-        if (b != 0) {
-            run = 0;
+    for (int s = 0; s < g_nseg; s++) {
+        if (!(g_segs[s].flags & PF_X))
             continue;
-        }
-        run++;
-        if (run >= CAVE_NEED) {
-            uint64_t start = a + 1 - CAVE_NEED;
-            if (!in_forbidden(start, CAVE_NEED))
-                return start;
-            run = 0;
+        uint64_t run = 0;
+        for (uint64_t a = g_segs[s].lo; a < g_segs[s].hi; a++) {
+            uint8_t b = *(const uint8_t *)(g_base + a);
+            if (b != 0) {
+                run = 0;
+                continue;
+            }
+            run++;
+            if (run >= CAVE_NEED) {
+                uint64_t start = a + 1 - CAVE_NEED;
+                if (!in_forbidden(start, CAVE_NEED))
+                    return start;
+                run = 0;
+            }
         }
     }
     return 0;
-}
-
-/* rip-relative displacement must fit in int32 */
-static int rip_ok(uint64_t target, uint64_t end)
-{
-    int64_t d = (int64_t)target - (int64_t)end;
-    return d >= -0x80000000LL && d <= 0x7FFFFFFFLL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -258,115 +339,152 @@ static int32_t rip(uint64_t target, uint64_t end)
     return (int32_t)((int64_t)target - (int64_t)end);
 }
 
-static void build_cave(uint8_t *out, uint64_t D, uint64_t site_hp, uint64_t site_super)
+static int rip_ok(uint64_t target, uint64_t end)
+{
+    int64_t d = (int64_t)target - (int64_t)end;
+    return d >= -0x80000000LL && d <= 0x7FFFFFFFLL;
+}
+
+static void build_cave(uint8_t *out, uint64_t D,
+                       const struct hp_variant *hp,
+                       const struct sup_variant *sup,
+                       uint64_t site_hp, uint64_t site_sup)
 {
     memset(out, 0, CAVE_NEED);
 
     /* ---- HP code @ +16 (39 bytes) ---- */
-    uint8_t *hp = out + CAVE_HP;
-    /* mov qword [rip+rel], r14 -> D+CAVE_DATA+0, instr ends at CAVE_HP+7 */
-    hp[0] = 0x4C; hp[1] = 0x89; hp[2] = 0x3D;
-    put_i32(hp + 3, rip(D + CAVE_DATA + 0, D + CAVE_HP + 7));
-    /* test byte [rip+rel], 1 -> flags, ends at CAVE_HP+14 */
-    hp[7] = 0xF6; hp[8] = 0x05;
-    put_i32(hp + 9, rip(D + CAVE_DATA + 8, D + CAVE_HP + 14));
-    hp[13] = 0x01;
-    /* jnz restore (restore @ 29, next = 16) */
-    hp[14] = 0x75; hp[15] = 0x0D;
-    /* original damage instructions */
-    memcpy(hp + 16, ORIG_HP, 8);
-    /* jmp site_hp+8, instr ends at CAVE_HP+29 */
-    hp[24] = 0xE9;
-    put_i32(hp + 25, rip(site_hp + 8, D + CAVE_HP + 29));
-    /* restore: mov r12d,[r14+0x68]; mov [r14+0x6C],r12d */
-    hp[29] = 0x45; hp[30] = 0x8B; hp[31] = 0x66; hp[32] = 0x68;
-    hp[33] = 0x45; hp[34] = 0x89; hp[35] = 0x66; hp[36] = 0x6C;
-    /* jmp back to +24 (next = 39) : 24 - 39 = -15 */
-    hp[37] = 0xEB; hp[38] = (uint8_t)(int8_t)-15;
+    if (hp) {
+        uint8_t *b = out + CAVE_HP;
+        /* mov qword [rip+rel], r14 -> D+CAVE_DATA+0, instr ends at +7 */
+        b[0] = 0x4C; b[1] = 0x89; b[2] = 0x3D;
+        put_i32(b + 3, rip(D + CAVE_DATA + 0, D + CAVE_HP + 7));
+        /* test byte [rip+rel], 1 -> flags, ends at +14 */
+        b[7] = 0xF6; b[8] = 0x05;
+        put_i32(b + 9, rip(D + CAVE_DATA + 8, D + CAVE_HP + 14));
+        b[13] = 0x01;
+        /* jnz restore (restore @ 29, next = 16) */
+        b[14] = 0x75; b[15] = 0x0D;
+        /* original damage instructions */
+        memcpy(b + 16, hp->orig, 8);
+        /* jmp site+8, instr ends at 29 */
+        b[24] = 0xE9;
+        put_i32(b + 25, rip(site_hp + 8, D + CAVE_HP + 29));
+        /* restore: mov r12d,[r14+max]; mov [r14+cur],r12d */
+        memcpy(b + 29, hp->restore, 8);
+        /* jmp back to +24 (next = 39) : 24 - 39 = -15 */
+        b[37] = 0xEB; b[38] = (uint8_t)(int8_t)-15;
+    }
 
-    /* ---- super code @ +55 (40 bytes) ---- */
-    uint8_t *sp = out + CAVE_SUPER;
-    /* mov qword [rip+rel], rax -> D+CAVE_DATA+0, ends at CAVE_SUPER+7 */
-    sp[0] = 0x48; sp[1] = 0x89; sp[2] = 0x05;
-    put_i32(sp + 3, rip(D + CAVE_DATA + 0, D + CAVE_SUPER + 7));
-    /* test byte [rip+rel], 2 -> flags, ends at CAVE_SUPER+14 */
-    sp[7] = 0xF6; sp[8] = 0x05;
-    put_i32(sp + 9, rip(D + CAVE_DATA + 8, D + CAVE_SUPER + 14));
-    sp[13] = 0x02;
-    /* jnz force (force @ 26, next = 16) : +10 */
-    sp[14] = 0x75; sp[15] = 0x0A;
-    /* original store */
-    memcpy(sp + 16, ORIG_SUPER, 5);
-    /* jmp site_super+5, instr ends at CAVE_SUPER+26 */
-    sp[21] = 0xE9;
-    put_i32(sp + 22, rip(site_super + 5, D + CAVE_SUPER + 26));
-    /* force: mov dword [rax+0x74], 50.0f (0x42480000) */
-    sp[26] = 0xC7; sp[27] = 0x40; sp[28] = 0x74;
-    sp[29] = 0x00; sp[30] = 0x00; sp[31] = 0x48; sp[32] = 0x42;
-    /* movss xmm0, [rax+0x74] (keep xmm0 in sync) */
-    sp[33] = 0xC5; sp[34] = 0xFA; sp[35] = 0x10; sp[36] = 0x40; sp[37] = 0x74;
-    /* jmp back to +21 (next = 40) : 21 - 40 = -19 */
-    sp[38] = 0xEB; sp[39] = (uint8_t)(int8_t)-19;
+    /* ---- super code @ +55 (35 + orig_len bytes) ---- */
+    if (sup) {
+        uint8_t *b = out + CAVE_SUPER;
+        int L = sup->orig_len;
+        uint8_t modrm = sup->reg ? 0x43 : 0x40;      /* [reg+disp8]  */
+        uint8_t ripreg = sup->reg ? 0x1D : 0x05;     /* mov [rip],reg */
+        int force = 16 + L + 5;
+
+        /* mov qword [rip+rel], reg -> D+CAVE_DATA+0, ends at +7 */
+        b[0] = 0x48; b[1] = 0x89; b[2] = ripreg;
+        put_i32(b + 3, rip(D + CAVE_DATA + 0, D + CAVE_SUPER + 7));
+        /* test byte [rip+rel], 2 -> flags, ends at +14 */
+        b[7] = 0xF6; b[8] = 0x05;
+        put_i32(b + 9, rip(D + CAVE_DATA + 8, D + CAVE_SUPER + 14));
+        b[13] = 0x02;
+        /* jnz force (next = 16) */
+        b[14] = 0x75; b[15] = (uint8_t)(force - 16);
+        /* original store */
+        memcpy(b + 16, sup->orig, (size_t)L);
+        /* jmp site+L, instr ends at force */
+        b[16 + L] = 0xE9;
+        put_i32(b + 17 + L, rip(site_sup + (uint64_t)L, D + CAVE_SUPER + (uint64_t)force));
+        /* force: mov dword [reg+field], 50.0f (0x42480000) */
+        b[force] = 0xC7; b[force + 1] = modrm; b[force + 2] = sup->field;
+        b[force + 3] = 0x00; b[force + 4] = 0x00; b[force + 5] = 0x48; b[force + 6] = 0x42;
+        /* movss xmm0, [reg+field] (keep xmm0 in sync) */
+        b[force + 7] = 0xC5; b[force + 8] = 0xFA; b[force + 9] = 0x10;
+        b[force + 10] = modrm; b[force + 11] = sup->field;
+        /* jmp back to 16+L (next = force+14) : (16+L) - (force+14) = -19 */
+        b[force + 12] = 0xEB; b[force + 13] = (uint8_t)(int8_t)-19;
+    }
 }
 
 static int install_cave(void)
 {
+    const struct hp_variant *hp = (g_hp_idx >= 0) ? &HP_VARS[g_hp_idx] : 0;
+    const struct sup_variant *sup = (g_sup_idx >= 0) ? &SUP_VARS[g_sup_idx] : 0;
+    if (!hp && !sup)
+        return -1;
+
     uint8_t buf[CAVE_NEED];
     g_cave = find_cave();
     if (!g_cave) {
         final_printf("cave: no zero run found\n");
         return -1;
     }
+
     /* verify every rip-relative displacement fits in 32 bits */
     if (!rip_ok(g_cave + CAVE_DATA + 0, g_cave + CAVE_HP + 7) ||
         !rip_ok(g_cave + CAVE_DATA + 8, g_cave + CAVE_HP + 14) ||
-        !rip_ok(g_site_hp + 8, g_cave + CAVE_HP + 29) ||
+        (hp && !rip_ok(g_site_hp + 8, g_cave + CAVE_HP + 29)) ||
         !rip_ok(g_cave + CAVE_DATA + 0, g_cave + CAVE_SUPER + 7) ||
         !rip_ok(g_cave + CAVE_DATA + 8, g_cave + CAVE_SUPER + 14) ||
-        !rip_ok(g_site_super + 5, g_cave + CAVE_SUPER + 26)) {
+        (sup && !rip_ok(g_site_super + (uint64_t)sup->orig_len,
+                        g_cave + CAVE_SUPER + 16 + (uint64_t)sup->orig_len + 5))) {
         final_printf("cave: displacement out of range\n");
         g_cave = 0;
         return -1;
     }
-    build_cave(buf, g_cave, g_site_hp, g_site_super);
-    if (img_write(g_cave, buf, CAVE_TOTAL) != 0) {
+
+    build_cave(buf, g_cave, hp, sup, g_site_hp, g_site_super);
+
+    uint64_t used = hp || sup ? (CAVE_SUPER + (sup ? (35ULL + (uint64_t)sup->orig_len) : 0ULL)) : 0;
+    if (!hp)
+        used = CAVE_SUPER; /* super slot only */
+    if (img_write(g_cave, buf, used) != 0) {
         final_printf("cave: write failed\n");
         g_cave = 0;
         return -1;
     }
+
     /* the cave stores to its own data block at runtime: page must be RWX */
     {
         uint64_t start = (g_base + g_cave) & ~0xFFFULL;
-        uint64_t end = (g_base + g_cave + CAVE_TOTAL + 0xFFFULL) & ~0xFFFULL;
+        uint64_t end = (g_base + g_cave + used + 0xFFFULL) & ~0xFFFULL;
         if (sceKernelMprotect((const void *)start, (size_t)(end - start),
                               VM_PROT_ALL) != 0) {
             final_printf("cave: mprotect failed, rolling back\n");
             uint8_t z[CAVE_NEED];
             memset(z, 0, sizeof(z));
-            img_write(g_cave, z, CAVE_TOTAL);
+            img_write(g_cave, z, used);
             g_cave = 0;
             return -1;
         }
     }
-    /* patch the damage site: jmp cave (+16) */
-    uint8_t patch[8];
-    memset(patch, 0x90, sizeof(patch));
-    patch[0] = 0xE9;
-    put_i32(patch + 1, rip(g_cave + CAVE_HP, g_site_hp + 5));
-    if (img_write(g_site_hp, patch, 8) != 0) {
-        final_printf("cave: site hp patch failed\n");
-        return -1;
+
+    if (hp) {
+        uint8_t patch[8];
+        memset(patch, 0x90, sizeof(patch));
+        patch[0] = 0xE9;
+        put_i32(patch + 1, rip(g_cave + CAVE_HP, g_site_hp + 5));
+        if (img_write(g_site_hp, patch, 8) != 0) {
+            final_printf("cave: hp site patch failed\n");
+            return -1;
+        }
     }
-    /* patch the super site: jmp cave (+55), exactly 5 bytes */
-    uint8_t patch5[5];
-    patch5[0] = 0xE9;
-    put_i32(patch5 + 1, rip(g_cave + CAVE_SUPER, g_site_super + 5));
-    if (img_write(g_site_super, patch5, 5) != 0) {
-        final_printf("cave: site super patch failed\n");
-        return -1;
+    if (sup) {
+        uint8_t patch[10];
+        int L = sup->orig_len;
+        memset(patch, 0x90, sizeof(patch));
+        patch[0] = 0xE9;
+        put_i32(patch + 1, rip(g_cave + CAVE_SUPER, g_site_super + 5));
+        if (img_write(g_site_super, patch, (uint64_t)L) != 0) {
+            final_printf("cave: super site patch failed\n");
+            return -1;
+        }
     }
-    final_printf("cave installed at imgrel 0x%lx (hp@0x%lx super@0x%lx)\n",
-                 g_cave, g_site_hp, g_site_super);
+
+    final_printf("cave installed at 0x%lx (hp=%s super=%s)\n", g_cave,
+                 hp ? hp->name : "off", sup ? sup->name : "off");
     return 0;
 }
 
@@ -404,30 +522,43 @@ static uint64_t captured_obj(void)
     return p;
 }
 
-/* PlayerStatsManager sanity: maxHP(0x68) 1..9, curHP(0x6C) 0..max,
- * super float(0x74) within 0..60. */
+/* PlayerStatsManager sanity using the fields of the DETECTED variants:
+ * hp: maxHP 1..9, curHP <= max+4; super: f32 within 0..60.
+ * At least one check must be available, else fail closed. */
 static int valid_obj(uint64_t p)
 {
     if (!p || (p & 7))
         return 0;
-    uint8_t b[16];
-    if (mem_read(p + 0x60, b, 16) != 0)
-        return 0;
-    uint32_t mx, cu;
-    memcpy(&mx, b + 8, 4);   /* p+0x68 */
-    memcpy(&cu, b + 12, 4);  /* p+0x6C */
-    if (mx < 1 || mx > 9)
-        return 0;
-    if (cu > 9 || cu > mx + 4)
-        return 0;
-    uint8_t s[8];
-    if (mem_read(p + 0x70, s, 8) != 0)
-        return 0;
-    float sp;
-    memcpy(&sp, s + 4, 4);   /* p+0x74 */
-    if (!(sp >= 0.0f && sp <= 60.0f))
-        return 0;
-    return 1;
+    int checks = 0;
+
+    if (g_hp_idx >= 0) {
+        const struct hp_variant *hp = &HP_VARS[g_hp_idx];
+        uint8_t b[8];
+        if (mem_read(p + (uint64_t)hp->max_off, b, 8) != 0)
+            return 0;
+        uint32_t mx, cu;
+        memcpy(&mx, b, 4);
+        memcpy(&cu, b + 4, 4);
+        if (mx < 1 || mx > 9)
+            return 0;
+        if (cu > 9 || cu > mx + 4)
+            return 0;
+        checks++;
+    }
+
+    if (g_sup_idx >= 0) {
+        const struct sup_variant *sv = &SUP_VARS[g_sup_idx];
+        uint8_t s[8];
+        if (mem_read(p + sv->field, s, 8) != 0)
+            return 0;
+        float sp;
+        memcpy(&sp, s, 4);
+        if (!(sp >= 0.0f && sp <= 60.0f))
+            return 0;
+        checks++;
+    }
+
+    return checks > 0;
 }
 
 static uint64_t need_obj(void)
@@ -445,7 +576,7 @@ static void parse_elf(void)
 {
     g_have_elf = 0;
     g_extent = 0;
-    g_exec_lo = g_exec_hi = 0;
+    g_nseg = 0;
     if (memcmp((const void *)g_base, "\x7F""ELF", 4) != 0) {
         final_printf("no ELF header at image base\n");
         return;
@@ -455,8 +586,7 @@ static void parse_elf(void)
     if (eh.e_phoff == 0 || eh.e_phnum == 0 || eh.e_phnum > 512)
         return;
     uint64_t min_v = ~0ULL, max_end = 0;
-    uint64_t x_lo = ~0ULL, x_hi = 0;
-    for (int i = 0; i < eh.e_phnum; i++) {
+    for (int i = 0; i < eh.e_phnum && g_nseg < 16; i++) {
         elf64_phdr ph;
         memcpy(&ph, (const void *)(g_base + eh.e_phoff + (uint64_t)i * eh.e_phentsize), sizeof(ph));
         if (ph.p_type != PT_LOAD || ph.p_memsz == 0)
@@ -465,34 +595,26 @@ static void parse_elf(void)
             min_v = ph.p_vaddr;
         if (ph.p_vaddr + ph.p_memsz > max_end)
             max_end = ph.p_vaddr + ph.p_memsz;
-        if (ph.p_flags & PF_X) {
-            if (ph.p_vaddr < x_lo)
-                x_lo = ph.p_vaddr;
-            if (ph.p_vaddr + ph.p_memsz > x_hi)
-                x_hi = ph.p_vaddr + ph.p_memsz;
-        }
+        g_segs[g_nseg].lo = ph.p_vaddr;
+        g_segs[g_nseg].hi = ph.p_vaddr + ph.p_memsz;
+        g_segs[g_nseg].flags = ph.p_flags;
+        g_nseg++;
     }
     if (min_v == ~0ULL || max_end <= min_v)
         return;
-    /* image-relative offsets are relative to the FIRST load segment's vaddr,
-     * which is what "module_base" points at. */
-    uint64_t seg0_v = min_v;
-    g_extent = max_end - seg0_v;
-    if (x_lo != ~0ULL) {
-        g_exec_lo = x_lo - seg0_v;
-        g_exec_hi = x_hi - seg0_v;
-    } else {
-        g_exec_lo = 0;
-        g_exec_hi = g_extent;
+    /* image-relative offsets are relative to the FIRST load segment's vaddr */
+    for (int i = 0; i < g_nseg; i++) {
+        g_segs[i].lo -= min_v;
+        g_segs[i].hi -= min_v;
     }
+    g_extent = max_end - min_v;
     g_have_elf = 1;
-    final_printf("elf: extent=0x%lx exec=[0x%lx,0x%lx)\n",
-                 g_extent, g_exec_lo, g_exec_hi);
+    final_printf("elf: extent=0x%lx segments=%d\n", g_extent, g_nseg);
+    for (int i = 0; i < g_nseg; i++)
+        final_printf("  seg[%d] 0x%lx-0x%lx flags=%x\n", i,
+                     g_segs[i].lo, g_segs[i].hi, g_segs[i].flags);
 }
 
-/* ------------------------------------------------------------------ */
-/* init / shutdown                                                     */
-/* ------------------------------------------------------------------ */
 /* Kernel-mediated ELF probe: never faults, even on a bad address. */
 static int k_is_elf(uint64_t addr)
 {
@@ -504,10 +626,8 @@ static int k_is_elf(uint64_t addr)
     return memcmp(m, "\x7F""ELF", 4) == 0;
 }
 
-/* Resolve a trustworthy image base: prefer the caller's candidate
- * (proc_info.base_address), fall back to the module list (game_patch /
- * apollo-ps4 pattern: first module = eboot). Every candidate is verified
- * with a kernel read before anything dereferences it. */
+/* Resolve a trustworthy image base (proc_info first, module list fallback,
+ * every candidate verified with a kernel read). */
 static uint64_t find_base(uint64_t prefer)
 {
     if (k_is_elf(prefer)) {
@@ -546,8 +666,12 @@ static uint64_t find_base(uint64_t prefer)
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* init / shutdown                                                     */
+/* ------------------------------------------------------------------ */
 int game_init(uint64_t module_base)
 {
+    g_hp_idx = g_sup_idx = g_gold_idx = -1;
     g_hp_ok = g_super_ok = g_gold_ok = g_cave_ok = 0;
     g_gold_on = 0;
     g_site_hp = g_site_super = 0;
@@ -570,38 +694,63 @@ int game_init(uint64_t module_base)
     }
 
     parse_elf();
-    if (!g_have_elf) {
-        /* no ELF header: still able to check known offsets (kernel reads),
-         * but no pattern scan and no cave. */
-        final_printf("game: no ELF info, static offsets only\n");
+
+    /* HP site: first variant whose original bytes are found */
+    for (int i = 0; i < HP_N; i++) {
+        uint64_t site = 0;
+        if (find_site(HP_VARS[i].orig, 8, HP_VARS[i].known, &site)) {
+            g_hp_idx = i;
+            g_site_hp = site;
+            g_hp_ok = 1;
+            final_printf("hp site: variant %s @0x%lx\n", HP_VARS[i].name, site);
+            break;
+        }
     }
+    if (!g_hp_ok)
+        final_printf("hp site: not found (HP features off)\n");
 
-    g_site_hp = locate_site(OFF_SITE_HP, ORIG_HP, 8);
-    g_site_super = locate_site(OFF_SITE_SUPER, ORIG_SUPER, 5);
-    g_hp_ok = g_site_hp != 0;
-    g_super_ok = g_site_super != 0;
-    final_printf("sites: hp=0x%lx super=0x%lx\n", g_site_hp, g_site_super);
+    /* super site */
+    for (int i = 0; i < SUP_N; i++) {
+        uint64_t site = 0;
+        if (find_site(SUP_VARS[i].orig, (uint64_t)SUP_VARS[i].orig_len,
+                      SUP_VARS[i].known, &site)) {
+            g_sup_idx = i;
+            g_site_super = site;
+            g_super_ok = 1;
+            final_printf("super site: variant %s @0x%lx\n", SUP_VARS[i].name, site);
+            break;
+        }
+    }
+    if (!g_super_ok)
+        final_printf("super site: not found (super features off)\n");
 
-    if (g_hp_ok && g_super_ok) {
+    if (g_hp_ok || g_super_ok) {
         if (install_cave() == 0)
             g_cave_ok = 1;
     } else {
-        final_printf("cave skipped (missing sites)\n");
+        final_printf("cave skipped (no sites)\n");
     }
 
-    /* gold: published patch, expect-gated, static offsets only */
-    {
-        uint8_t cur[16];
-        int site_ok = img_read(OFF_SITE_GOLD, cur, 6) == 0 && memcmp(cur, ORIG_GOLD, 6) == 0;
-        int cave_ok = img_read(OFF_CAVE_GOLD, cur, 16) == 0;
+    /* gold: published patches, expect-gated, static offsets only */
+    for (int i = 0; i < GOLD_N; i++) {
+        const struct gold_variant *g = &GOLD_VARS[i];
+        uint8_t cur[24];
+        int site_ok = img_read(g->site, cur, (uint64_t)g->len) == 0 &&
+                      memcmp(cur, g->orig, (size_t)g->len) == 0;
+        int cave_ok = img_read(g->cave, cur, (uint64_t)g->cave_len) == 0;
         if (cave_ok) {
-            for (int i = 0; i < 16; i++)
-                if (cur[i]) { cave_ok = 0; break; }
+            for (int j = 0; j < g->cave_len; j++)
+                if (cur[j]) { cave_ok = 0; break; }
         }
-        g_gold_ok = site_ok && cave_ok;
-        final_printf("gold patch: %s (site=%d cave=%d)\n",
-                     g_gold_ok ? "available" : "unavailable", site_ok, cave_ok);
+        if (site_ok && cave_ok) {
+            g_gold_idx = i;
+            g_gold_ok = 1;
+            final_printf("gold patch: variant %s ready\n", g->name);
+            break;
+        }
     }
+    if (!g_gold_ok)
+        final_printf("gold patch: no variant matches this build\n");
 
     return 0;
 }
@@ -612,13 +761,14 @@ void game_shutdown(void)
         return;
     /* restore sites */
     if (g_hp_ok && g_site_hp)
-        img_write(g_site_hp, ORIG_HP, 8);
+        img_write(g_site_hp, HP_VARS[g_hp_idx].orig, 8);
     if (g_super_ok && g_site_super)
-        img_write(g_site_super, ORIG_SUPER, 5);
+        img_write(g_site_super, SUP_VARS[g_sup_idx].orig,
+                  (uint64_t)SUP_VARS[g_sup_idx].orig_len);
     if (g_cave) {
         uint8_t z[CAVE_NEED];
         memset(z, 0, sizeof(z));
-        img_write(g_cave, z, CAVE_TOTAL);
+        img_write(g_cave, z, CAVE_NEED);
         g_cave = 0;
     }
     if (g_gold_on)
@@ -636,6 +786,8 @@ void game_get_status(game_status_t *st)
     st->hp_site_ok = g_hp_ok;
     st->super_site_ok = g_super_ok;
     st->gold_ok = g_gold_ok;
+    st->hp_var = g_hp_idx;
+    st->sup_var = g_sup_idx;
     strncpy(st->version, g_version, sizeof(st->version) - 1);
 
     uint64_t p = captured_obj();
@@ -667,30 +819,34 @@ void game_get_status(game_status_t *st)
 /* ------------------------------------------------------------------ */
 int game_set_hearts(int hearts)
 {
+    if (g_hp_idx < 0)
+        return -1;
     if (hearts < 1) hearts = 1;
     if (hearts > 9) hearts = 9;
     uint64_t p = need_obj();
     if (!p)
         return -1;
+    const struct hp_variant *hp = &HP_VARS[g_hp_idx];
     uint32_t v = (uint32_t)hearts;
-    if (mem_write(p + 0x68, &v, 4) != 0)
+    if (mem_write(p + (uint64_t)hp->max_off, &v, 4) != 0)
         return -1;
-    if (mem_write(p + 0x6C, &v, 4) != 0)
+    if (mem_write(p + (uint64_t)hp->cur_off, &v, 4) != 0)
         return -1;
     return 0;
 }
 
 int game_full_heal(void)
 {
+    if (g_hp_idx < 0)
+        return -1;
     uint64_t p = need_obj();
     if (!p)
         return -1;
-    uint8_t b[8];
-    if (mem_read(p + 0x68, b, 8) != 0)
+    const struct hp_variant *hp = &HP_VARS[g_hp_idx];
+    uint32_t mx = 0;
+    if (mem_read(p + (uint64_t)hp->max_off, &mx, 4) != 0)
         return -1;
-    uint32_t mx;
-    memcpy(&mx, b, 4);
-    return mem_write(p + 0x6C, b, 4) == 0 ? 0 : -1; /* cur = max (first 4 bytes) */
+    return mem_write(p + (uint64_t)hp->cur_off, &mx, 4);
 }
 
 int game_set_god(int on)
@@ -705,33 +861,39 @@ int game_set_super_inf(int on)
 
 int game_full_super(void)
 {
+    if (g_sup_idx < 0)
+        return -1;
     uint64_t p = need_obj();
     if (!p)
         return -1;
     float v = 50.0f;
-    return mem_write(p + 0x74, &v, 4);
+    return mem_write(p + SUP_VARS[g_sup_idx].field, &v, 4);
 }
 
 int game_set_gold_inf(int on)
 {
-    if (!g_gold_ok)
+    if (!g_gold_ok || g_gold_idx < 0)
         return -1;
-    uint8_t cur[16];
+    const struct gold_variant *g = &GOLD_VARS[g_gold_idx];
+    uint8_t cur[24];
+
     if (on) {
         if (g_gold_on)
             return 0;
-        if (img_read(OFF_SITE_GOLD, cur, 6) != 0 || memcmp(cur, ORIG_GOLD, 6) != 0)
+        if (img_read(g->site, cur, (uint64_t)g->len) != 0 ||
+            memcmp(cur, g->orig, (size_t)g->len) != 0)
             return -1;
-        if (img_read(OFF_CAVE_GOLD, cur, 16) != 0)
+        if (img_read(g->cave, cur, (uint64_t)g->cave_len) != 0)
             return -1;
-        for (int i = 0; i < 16; i++)
-            if (cur[i]) return -1;
-        if (img_write(OFF_CAVE_GOLD, ON_GOLD_CAVE, 16) != 0)
+        for (int j = 0; j < g->cave_len; j++)
+            if (cur[j])
+                return -1;
+        if (img_write(g->cave, g->cave_bytes, (uint64_t)g->cave_len) != 0)
             return -1;
-        if (img_write(OFF_SITE_GOLD, ON_GOLD_SITE, 6) != 0) {
-            uint8_t z[16];
-            memset(z, 0, 16);
-            img_write(OFF_CAVE_GOLD, z, 16);
+        if (img_write(g->site, g->on, (uint64_t)g->len) != 0) {
+            uint8_t z[24];
+            memset(z, 0, sizeof(z));
+            img_write(g->cave, z, (uint64_t)g->cave_len);
             return -1;
         }
         g_gold_on = 1;
@@ -739,11 +901,11 @@ int game_set_gold_inf(int on)
     } else {
         if (!g_gold_on)
             return 0;
-        if (img_write(OFF_SITE_GOLD, ORIG_GOLD, 6) != 0)
+        if (img_write(g->site, g->orig, (uint64_t)g->len) != 0)
             return -1;
-        uint8_t z[16];
-        memset(z, 0, 16);
-        img_write(OFF_CAVE_GOLD, z, 16);
+        uint8_t z[24];
+        memset(z, 0, sizeof(z));
+        img_write(g->cave, z, (uint64_t)g->cave_len);
         g_gold_on = 0;
         return 0;
     }

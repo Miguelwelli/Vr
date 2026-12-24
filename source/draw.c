@@ -205,8 +205,9 @@ static int draw_status_into(void *user_buf, const game_status_t *st)
     snprintf(line, sizeof(line), "CAVE: %s", st->cave_ok ? "OK" : "OFF");
     draw_text(base, x0 + pad, ty, line, st->cave_ok ? C_OK : C_DIM, sc); ty += rowh;
 
-    snprintf(line, sizeof(line), "HP site: %s  Super: %s",
-                 st->hp_site_ok ? "OK" : "OFF", st->super_site_ok ? "OK" : "OFF");
+    snprintf(line, sizeof(line), "HP site: %s  Sup: %s  (var %d/%d)",
+                 st->hp_site_ok ? "OK" : "OFF", st->super_site_ok ? "OK" : "OFF",
+                 st->hp_var, st->sup_var);
     draw_text(base, x0 + pad, ty, line, C_TEXT, sc); ty += rowh;
 
     snprintf(line, sizeof(line), "Objeto: %s  Ouro: %s",

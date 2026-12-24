@@ -18,6 +18,8 @@ typedef struct game_status {
     int gold_ok;      /* gold patch available                  */
     int obj_valid;    /* player object captured & sane         */
     int loadout_found;/* weapon loadout pointer found          */
+    int hp_var;       /* detected HP cheat variant (-1 none)   */
+    int sup_var;      /* detected super cheat variant (-1 none)*/
     int weapon_mode;  /* 0 = simple(0..4), 1 = hashed enum     */
     uint32_t weapon_raw; /* current raw weapon value           */
     int weapon_idx;   /* current weapon index (-1 unknown)     */
