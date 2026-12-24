@@ -77,6 +77,20 @@ Controles com o menu aberto:
    `game_patch.prx` do GoldHEN_Plugins_Repository) no mesmo `plugins.ini`
    para confirmar que carregamento de plugins está funcionando no seu console.
 
+**Sintoma: agora o jogo dá ERRO ao abrir** (depois de colocar o plugin no ini)
+
+- Isso significa que as seções do `plugins.ini` **estão corretas** (o GoldHEN
+  tentou carregar o plugin) — o erro é na hora de carregar o `.prx`.
+- Causa nº 1: **o nome do arquivo não bate com o caminho do ini**. O ini
+  aponta para `/data/GoldHEN/plugins/cuphead_prx.prx`; renomeie o arquivo no
+  console para **exatamente** `cuphead_prx.prx` (sem `_final`, sem `.prx`
+  duplicado).
+- Se o nome já está certo: me mande (a) o texto/foto da mensagem de erro,
+  (b) a lista de arquivos de `/data/GoldHEN/plugins/`, (c) o conteúdo do
+  `/data/GoldHEN/cuphead_prx.log` (se existir).
+- Para voltar ao estado normal enquanto isso, comente as linhas do plugin no
+  `plugins.ini` com `;` — o jogo volta a abrir sem o menu.
+
 **Sintoma: o log aparece mas o menu não abre**
 
 - Confira se `pad hook active (ReadState ...)` aparece no log (significa que
