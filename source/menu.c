@@ -63,6 +63,7 @@ static int combo_pressed(const OrbisPadData *d)
 void menu_open(void)
 {
     s_open = 1;
+    final_printf("menu OPEN (overlay=%d)\n", draw_available());
     NotifyStatic(TEX_ICON_SYSTEM, "CUPHEAD MOD: menu aberto (L3+R3 fecha)");
     if (!draw_available())
         NotifyStatic(TEX_ICON_SYSTEM, "Overlay indisponivel - use notificacoes");
@@ -72,6 +73,7 @@ void menu_close(void)
 {
     s_open = 0;
     s_status = 0;
+    final_printf("menu CLOSE\n");
 }
 
 int menu_suppress(void)

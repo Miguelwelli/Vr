@@ -31,7 +31,11 @@
 #define debug_printf(a, args...) klog("[%s] (%s:%d) " a, __func__, __FILE__, __LINE__, ##args)
 #endif
 
-#define final_printf(a, args...) klog("(%s:%d) " a, __FILE__, __LINE__, ##args)
+/* final_printf: writes to the kernel log (klog) AND appends a line to
+ * /data/GoldHEN/cuphead_prx.log so plugin activity is visible even when
+ * the kernel log is not being watched. */
+void plugin_log_file(const char *fmt, ...);
+#define final_printf(a, args...) plugin_log_file("(%s:%d) " a, __FILE__, __LINE__, ##args)
 #define boot_ver() {                                                                                  \
     final_printf("Commit: %s Branch: %s Build: %i %s\n", GIT_COMMIT, GIT_VER, GIT_NUM, BUILD_TYPE);    \
     final_printf("Built: %s\n", BUILD_DATE);                                                           \

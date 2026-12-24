@@ -58,11 +58,16 @@ jobs:
           grep -q " g_pluginName" /tmp/dynsyms.txt
           grep -q " g_pluginVersion" /tmp/dynsyms.txt
 
+      - name: Normalize artifact names
+        run: cp build/cuphead_prx_final.prx build/cuphead_prx.prx
+
       - name: Upload prx
         uses: actions/upload-artifact@v4
         with:
           name: cuphead_prx_${{ env.commit_ver }}-${{ env.commit_hash }}
-          path: build/*.prx
+          path: |
+            build/cuphead_prx.prx
+            plugins.ini.example
           if-no-files-found: error
 
       - name: Upload elf (symbols)
@@ -76,5 +81,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/*.prx
+          files: |
+            build/cuphead_prx.prx
+            plugins.ini.example
           fail_on_unmatched_files: true

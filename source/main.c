@@ -61,9 +61,14 @@ static void suppress(OrbisPadData *d)
 
 s32 scePadReadState_hook(s32 handle, OrbisPadData *data)
 {
+    static int s_logged;
     s32 ret = HOOK_CONTINUE(scePadReadState,
                             s32 (*)(s32, OrbisPadData *),
                             handle, data);
+    if (!s_logged) {
+        s_logged = 1;
+        final_printf("pad hook active (ReadState handle=%d)\n", handle);
+    }
     if (ret != 0 || !data)
         return ret;
     menu_handle_buttons(data);
@@ -102,6 +107,7 @@ static void preload_lib(const char *name)
 
 s32 attr_public plugin_load(s32 argc, const char *argv[])
 {
+    final_printf("=== cuphead_prx plugin_load START ===\n");
     final_printf("[GoldHEN] <%s\\Ver.0x%08x> %s\n",
                  g_pluginName, g_pluginVersion, __func__);
     final_printf("[GoldHEN] Plugin Author(s): %s\n", g_pluginAuth);
@@ -114,8 +120,11 @@ s32 attr_public plugin_load(s32 argc, const char *argv[])
     preload_lib("libSceVideoOut.sprx");
 
     struct proc_info procInfo;
-    if (sys_sdk_proc_info(&procInfo) == 0)
+    if (sys_sdk_proc_info(&procInfo) == 0) {
         print_proc_info();
+    } else {
+        final_printf("sys_sdk_proc_info FAILED\n");
+    }
 
     if (game_init(procInfo.base_address) != 0)
         final_printf("game_init failed - features will be unavailable\n");
@@ -124,6 +133,8 @@ s32 attr_public plugin_load(s32 argc, const char *argv[])
     HOOK32(scePadRead);
     HOOK32(sceVideoOutRegisterBuffers);
     HOOK32(sceVideoOutSubmitFlip);
+
+    final_printf("=== cuphead_prx plugin_load OK (all hooks installed) ===\n");
 
     NotifyStatic(TEX_ICON_SYSTEM,
                  "Cuphead MOD carregado! Aperte L3 + R3 para abrir o menu");

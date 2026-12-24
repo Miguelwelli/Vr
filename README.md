@@ -28,8 +28,8 @@ Controles com o menu aberto:
 
 ## Instalação
 
-1. Baixe o **`cuphead_prx_final.prx`** na página de Releases:
-   [github.com/Miguelwelli/Vr/releases/tag/v1.4.1](https://github.com/Miguelwelli/Vr/releases/tag/v1.4.1)
+1. Baixe o **`cuphead_prx.prx`** na página de Releases:
+   [github.com/Miguelwelli/Vr/releases](https://github.com/Miguelwelli/Vr/releases)
    (também disponível em *Actions → Build plugin → Artifacts*).
 2. Copie o arquivo para o PS4, por FTP/USB, em:
    ```
@@ -50,6 +50,37 @@ Controles com o menu aberto:
 5. Inicie o Cuphead. Uma notificação confirma o carregamento
    (`Cuphead MOD carregado!`).
 6. Aperte **L3 + R3** para abrir o menu.
+
+## 🔍 Solução de problemas
+
+**Sintoma: nada acontece (sem notificação, sem menu, sem log)**
+
+1. **Nome do arquivo**: o caminho no `plugins.ini` precisa ser **idêntico** ao
+   arquivo copiado. Se você baixou `cuphead_prx_final.prx` (release antiga),
+   renomeie para `cuphead_prx.prx` **ou** ajuste o `plugins.ini` para o nome
+   real do arquivo.
+2. **Seção do Title ID**: o Cuphead EU é `CUSA20469`, o US/Asia é
+   `CUSA20499`. Coloque a seção correta no `plugins.ini` (pode deixar as
+   duas seções, uma comentada com `;`).
+3. **Plugins habilitados**: no menu do GoldHEN, ative
+   *Enable PS4 Payloads / Enable Plugins* (o nome varia por versão).
+4. **Reinicie o jogo totalmente** (Options → Fechar jogo) depois de mexer no
+   `plugins.ini` — o GoldHEN só lê o ini na inicialização do jogo.
+5. **Log em arquivo**: o plugin grava tudo em
+   **`/data/GoldHEN/cuphead_prx.log`** (acesso via FTP). Interpretando:
+   - Arquivo **não existe** → o plugin não foi carregado (revise 1–4).
+   - Existe e termina com `=== cuphead_prx plugin_load OK ===` → carregou;
+     me mande o conteúdo se o menu ainda não abrir.
+6. **Teste de baseline**: carregue outro plugin conhecido (ex.
+   `game_patch.prx` do GoldHEN_Plugins_Repository) no mesmo `plugins.ini`
+   para confirmar que carregamento de plugins está funcionando no seu console.
+
+**Sintoma: o log aparece mas o menu não abre**
+
+- Confira se `pad hook active (ReadState ...)` aparece no log (significa que
+  o hook do controle está ativo) e se `menu OPEN` aparece ao apertar L3+R3.
+- Se `menu OPEN` aparece mas não há imagem: o log dirá
+  `overlay=0` (overlay indisponível) — nesse caso use as notificações.
 
 ## Como funciona (resumo técnico)
 

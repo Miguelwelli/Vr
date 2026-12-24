@@ -4,6 +4,28 @@
 #include "plugin_common.h"
 #include <Common.h>
 
+#define PLUGIN_LOG_PATH "/data/GoldHEN/cuphead_prx.log"
+
+static FILE *s_logfile;
+
+void plugin_log_file(const char *fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    klog("%s", buf);
+
+    if (!s_logfile)
+        s_logfile = fopen(PLUGIN_LOG_PATH, "a");
+    if (s_logfile) {
+        fputs(buf, s_logfile);
+        fflush(s_logfile);
+    }
+}
+
 uint64_t get_time_ms(void)
 {
     uint64_t freq = sceKernelGetProcessTimeCounterFrequency();

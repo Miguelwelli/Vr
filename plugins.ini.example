@@ -1,0 +1,14 @@
+; GoldHEN plugins.ini - Cuphead cheat menu
+; Copie as linhas abaixo para /data/GoldHEN/plugins.ini no PS4.
+;
+; ATENCAO: o caminho deve ser EXATO (mesmo nome do arquivo copiado).
+; O release fornece o arquivo como cuphead_prx.prx.
+
+; Cuphead (EU)
+[CUSA20469]
+/data/GoldHEN/plugins/cuphead_prx.prx
+
+; Cuphead (US/Asia) - use a secao abaixo no lugar da de cima se o seu
+; jogo for CUSA20499.
+;[CUSA20499]
+;/data/GoldHEN/plugins/cuphead_prx.prx
