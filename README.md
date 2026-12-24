@@ -28,8 +28,9 @@ Controles com o menu aberto:
 
 ## Instalação
 
-1. Baixe o artefato **`cuphead_prx_*.prx`** na aba *Actions/Artifacts* do repositório
-   (build automático via GitHub Actions).
+1. Baixe o **`cuphead_prx_final.prx`** na página de Releases:
+   [github.com/Miguelwelli/Vr/releases/tag/v1.4.1](https://github.com/Miguelwelli/Vr/releases/tag/v1.4.1)
+   (também disponível em *Actions → Build plugin → Artifacts*).
 2. Copie o arquivo para o PS4, por FTP/USB, em:
    ```
    /data/GoldHEN/plugins/cuphead_prx.prx
