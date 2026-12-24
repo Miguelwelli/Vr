@@ -18,10 +18,10 @@ BUILD_FOLDER := build
 TARGET      := $(BUILD_FOLDER)/$(OUTPUT_PRX)$(TYPE).prx
 TARGET_ELF  := $(BUILD_FOLDER)/$(OUTPUT_PRX)$(TYPE).elf
 
-# Libraries linked into the ELF (same set as the proven force_30_fps /
-# gamepad_helper plugins; pad symbols are resolved after plugin_load
-# preloads libScePad.sprx - keep in sync with preload_lib() in main.c).
-LIBS := -lSceLibcInternal -lSceVideoOut -lGoldHEN_Hook -lkernel -lSceSysmodule
+# Libraries linked into the ELF. -lScePad is required: without it the
+# scePad* symbols stay undefined and the link fails. plugin_load also
+# preloads libScePad.sprx before installing the pad hooks.
+LIBS := -lSceLibcInternal -lSceVideoOut -lScePad -lGoldHEN_Hook -lkernel -lSceSysmodule
 
 EXTRAFLAGS := $(DEBUG_FLAGS) $(LOG_TYPE) -fcolor-diagnostics -Wall
 
