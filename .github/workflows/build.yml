@@ -1,0 +1,62 @@
+name: Build plugin
+
+on:
+  push:
+    paths-ignore:
+      - "**/*.md"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build_prx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout GoldHEN SDK
+        uses: actions/checkout@v4
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_SDK
+          path: SDK
+
+      - name: Setup variables
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm lld
+          echo "OO_PS4_TOOLCHAIN=$GITHUB_WORKSPACE/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
+          echo "commit_ver=1.$(git rev-list HEAD --count)" >> $GITHUB_ENV
+          echo "commit_hash=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
+
+      - name: Download OpenOrbis Toolchain
+        run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz | tar xz -C ./
+
+      - name: Export path to GoldHEN SDK
+        working-directory: SDK
+        run: echo "GOLDHEN_SDK=$(pwd)" >> $GITHUB_ENV
+
+      - name: Build GoldHEN Hook library
+        run: make -C SDK PRINTF=1 DEBUGFLAGS=1
+
+      - name: Build plugin (Release)
+        run: make
+
+      - name: Upload prx
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead_prx_${{ env.commit_ver }}-${{ env.commit_hash }}
+          path: build/*.prx
+          if-no-files-found: error
+
+      - name: Upload elf (symbols)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead_prx_${{ env.commit_ver }}-${{ env.commit_hash }}_elf
+          path: build/*.elf
+          if-no-files-found: error

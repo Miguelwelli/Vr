@@ -1,1 +1,99 @@
-# Vr
+# Cuphead PRX — Menu de cheats para PS4 (GoldHEN)
+
+Plugin `.prx` com menu in-game para o jogo **Cuphead** em PS4 jailbreak (GoldHEN),
+firmware **13.52** (compatível com demais firmware suportados pelo GoldHEN).
+
+- **Títulos**: `CUSA20469` (EU) e `CUSA20499` — versão 01.00/01.01
+- **Abertura do menu**: `L3 + R3` (botões analógicos)
+
+## Opções do menu
+
+| Opção | O que faz |
+|---|---|
+| **VIDAS +1** | `←`/`→` ajusta o número de corações (1–9), `X` aplica. Aplica no máximo e na vida atual. |
+| **VIDA CHEIA** | Restaura a vida atual para o máximo. |
+| **GOD MODE** | Zera o dano recebido (hook no cálculo de dano). |
+| **SUPER INFINITO** | Super sempre disponível (barra nunca esvazia). |
+| **SUPER CHEIO** | Preenche a barra de super (50.0). |
+| **OURO INFINITO** | Ouro travado em 50 (patch do cheat oficial, com verificação de bytes). |
+| **ARMA** | `←`/`→` escolhe a arma: Peashooter, Spread, Charge, Roundabout, Lobber. |
+| **STATUS** | Painel com versão, status dos patches, objeto, loadout e arma atual. |
+
+Controles com o menu aberto:
+
+- `↑` / `↓` — seleciona a opção
+- `←` / `→` — ajusta valor (vidas / arma) ou navega
+- `X` — ativa/desativa a opção
+- `L3 + R3` — fecha o menu
+
+## Instalação
+
+1. Baixe o artefato **`cuphead_prx_*.prx`** na aba *Actions/Artifacts* do repositório
+   (build automático via GitHub Actions).
+2. Copie o arquivo para o PS4, por FTP/USB, em:
+   ```
+   /data/GoldHEN/plugins/cuphead_prx.prx
+   ```
+3. Edite (ou crie) o arquivo `/data/GoldHEN/plugins.ini` e adicione:
+
+   ```ini
+   [CUSA20469]
+   /data/GoldHEN/plugins/cuphead_prx.prx
+   ```
+
+   > No GoldHEN newer, as seções usam o Title ID do jogo. Se o seu GoldHEN
+   > aceitar carregar para todos os títulos, você também pode usar a seção
+   > `[default]`. Para o Cuphead asiático use `[CUSA20499]`.
+4. Ative o carregamento de plugins no menu do GoldHEN
+   (*Settings → Enable PS5/PS4 Payloads / Enable Plugins*).
+5. Inicie o Cuphead. Uma notificação confirma o carregamento
+   (`Cuphead MOD carregado!`).
+6. Aperte **L3 + R3** para abrir o menu.
+
+## Como funciona (resumo técnico)
+
+- **Vidas / super / god**: hook de6 bytes no código do jogo
+  (`sub r12d,r11d; mov [r14+0x6C],r12d` e `vmovss [rax+0x74],xmm0`),
+  desviado para uma *cave* própria de 95 bytes escrita em uma região zero
+  do executável. A cave grava o objeto capturado (`r14`/`rax`) em um bloco
+  de dados em segmento gravável (sem `mprotect`), e os flags do menu (god /
+  super infinito) são escritos direto do plugin nesse bloco.
+- **Ouro**: patch estático do cheat oficial (site `+0x806CEE94` → cave
+  `+0x1583C80`), aplicado somente se os bytes originais estiverem intactos.
+- **Armas**: o plugin localiza o `PlayerLoadout` no objeto do jogo
+  (candidatos `obj+0x10..0x140`) e escreve o valor da arma — enum com
+  *hash* (`1456773641` Peashooter etc.) ou índice simples `0..4`, detectado
+  em runtime.
+- **Menu**: leitura do controle via hook em `scePadReadState`/`scePadRead`;
+  overlay desenhado direto nos buffers do `sceVideoOut` (RGBA8/A8B8G8R8
+  linear). Sem suporte a overlay, tudo aparece por notificações.
+- Todos os endereços são validados por **expect-gate**: a gravação só
+  acontece se os bytes originais conferem — build diferente falha sem
+  quebrar o jogo (fail-closed).
+
+## Compilando
+
+O build usa o toolchain OpenOrbis + GoldHEN SDK (igual aos plugins oficiais):
+
+```sh
+export OO_PS4_TOOLCHAIN=/caminho/PS4Toolchain
+export GOLDHEN_SDK=/caminho/GoldHEN_Plugins_SDK
+make -C $GOLDHEN_SDK PRINTF=1 DEBUGFLAGS=1   # uma vez
+make                                          # gera build/cuphead_prx_final.prx
+```
+
+Ou apenas dispare um push — o workflow **Build plugin** (GitHub Actions)
+compila e publica o `.prx` nos artefatos.
+
+## Créditos
+
+- [GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) / [Plugins Repository](https://github.com/GoldHEN/GoldHEN_Plugins_Repository) (padrões de hook/notificação)
+- [GoldHEN Cheat Repository](https://github.com/GoldHEN/GoldHEN_Cheat_Repository) — cheats do Cuphead (Saso)
+- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
+- Decompilação de referência: EKQRCalamity/Assemblies-Unity-Games
+
+## Aviso
+
+Use por sua conta e risco. O plugin restaura todos os patches ao descarregar
+(`plugin_unload`) e usa verificações de bytes para não alterar um jogo em
+build inesperado.
