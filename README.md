@@ -3,7 +3,8 @@
 Plugin `.prx` com menu in-game para o jogo **Cuphead** em PS4 jailbreak (GoldHEN),
 firmware **13.52** (compatível com demais firmware suportados pelo GoldHEN).
 
-- **Títulos**: `CUSA20469` (EU) e `CUSA20499` — versão 01.00/01.01
+- **Títulos**: `CUSA20469` e `CUSA20499` (as duas variantes regionais —
+  deixe as duas seções no `plugins.ini`)
 - **Abertura do menu**: `L3 + R3` (botões analógicos)
 
 ## Opções do menu
@@ -35,16 +36,17 @@ Controles com o menu aberto:
    ```
    /data/GoldHEN/plugins/cuphead_prx.prx
    ```
-3. Edite (ou crie) o arquivo `/data/GoldHEN/plugins.ini` e adicione:
+3. Edite (ou crie) o arquivo `/data/GoldHEN/plugins.ini` e adicione
+   (**deixe as duas seções — não precisa saber o Title ID do seu jogo**,
+   o GoldHEN ignora a seção que não corresponde ao jogo em execução):
 
    ```ini
    [CUSA20469]
    /data/GoldHEN/plugins/cuphead_prx.prx
-   ```
 
-   > No GoldHEN newer, as seções usam o Title ID do jogo. Se o seu GoldHEN
-   > aceitar carregar para todos os títulos, você também pode usar a seção
-   > `[default]`. Para o Cuphead asiático use `[CUSA20499]`.
+   [CUSA20499]
+   /data/GoldHEN/plugins/cuphead_prx.prx
+   ```
 4. Ative o carregamento de plugins no menu do GoldHEN
    (*Settings → Enable PS5/PS4 Payloads / Enable Plugins*).
 5. Inicie o Cuphead. Uma notificação confirma o carregamento
@@ -59,9 +61,9 @@ Controles com o menu aberto:
    arquivo copiado. Se você baixou `cuphead_prx_final.prx` (release antiga),
    renomeie para `cuphead_prx.prx` **ou** ajuste o `plugins.ini` para o nome
    real do arquivo.
-2. **Seção do Title ID**: o Cuphead EU é `CUSA20469`, o US/Asia é
-   `CUSA20499`. Coloque a seção correta no `plugins.ini` (pode deixar as
-   duas seções, uma comentada com `;`).
+2. **Seções do `plugins.ini`**: deixe **as duas** seções ativas
+   (`[CUSA20469]` e `[CUSA20499]`) — assim não precisa saber qual é a do
+   seu jogo; o GoldHEN ignora a que não está em execução.
 3. **Plugins habilitados**: no menu do GoldHEN, ative
    *Enable PS4 Payloads / Enable Plugins* (o nome varia por versão).
 4. **Reinicie o jogo totalmente** (Options → Fechar jogo) depois de mexer no
