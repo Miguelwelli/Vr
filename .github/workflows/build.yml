@@ -47,6 +47,14 @@ jobs:
       - name: Build plugin (Release)
         run: make
 
+      - name: Verify dynsym exports (plugin_load etc.)
+        run: |
+          llvm-readelf --dyn-syms build/cuphead_prx_final.elf | tee /tmp/dynsyms.txt
+          grep -q " plugin_load" /tmp/dynsyms.txt
+          grep -q " plugin_unload" /tmp/dynsyms.txt
+          grep -q " g_pluginName" /tmp/dynsyms.txt
+          grep -q " g_pluginVersion" /tmp/dynsyms.txt
+
       - name: Upload prx
         uses: actions/upload-artifact@v4
         with:

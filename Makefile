@@ -35,10 +35,14 @@ CFILES := $(wildcard $(PROJDIR)/*.c) $(wildcard $(COMMON_DIR)/*.c)
 OBJS   := $(addprefix $(INTDIR)/, $(notdir $(CFILES:.c=.o)))
 
 # Final C flags
-CFLAGS   := $(FINAL) --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c $(EXTRAFLAGS) \
+# --export-dynamic e OBRIGATORIO: o plugin_loader do GoldHEN resolve
+# plugin_load/plugin_unload/g_pluginName via sceKernelDlsym (.dynsym).
+# Sem isso os simbolos ficam so no .symtab, o Dlsym falha e o loader
+# ignora o plugin em silencio (bug confirmado em console).
+CFLAGS   := $(FINAL) --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c $(EXTRAFLAGS) \
             -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include \
             -I$(GH_SDK)/include -I$(PROJDIR) -I$(COMMON_DIR)
-LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x -e _init --eh-frame-hdr \
+LDFLAGS  := -m elf_x86_64 -pie --export-dynamic --script $(TOOLCHAIN)/link.x -e _init --eh-frame-hdr \
             -L$(TOOLCHAIN)/lib -L$(GH_SDK) $(LIBS)
 
 # Toolchain binaries (Linux CI runner)
