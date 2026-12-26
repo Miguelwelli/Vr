@@ -66,7 +66,18 @@ jobs:
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           # assembleDebug first so the debug keystore exists for the fallback path
-          gradle assembleDebug assembleRelease --no-daemon
+          set +e
+          gradle assembleDebug assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          rc=$?
+          set -e
+          tail -n 200 build.log
+          if [ "$rc" -ne 0 ]; then
+            # Surface the real error as check-run annotations (readable via API).
+            grep -E "^e: |What went wrong|Execution failed|Could not |error:|FAILURE|Exception" build.log | head -40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit "$rc"
+          fi
         env:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}
 
