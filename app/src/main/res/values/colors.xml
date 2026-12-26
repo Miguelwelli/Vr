@@ -1,4 +1,7 @@
 <resources>
     <color name="brand">#5b5bd6</color>
     <color name="brand_dark">#4646a8</color>
+    <!-- Dark background so white text and icons stay readable on TV panels -->
+    <color name="bg_dark">#0F0F1A</color>
+    <color name="card_bg">#23233D</color>
 </resources>

@@ -16,9 +16,12 @@ class AppCardPresenter : Presenter() {
     }
 
     override fun onCreateViewHolder(parent: ViewGroup): ViewHolder {
-        val cardView = ImageCardView(parent.context).apply {
+        val ctx = parent.context
+        val cardView = ImageCardView(ctx).apply {
             isFocusable = true
             isFocusableInTouchMode = true
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.card_bg))
+            setInfoAreaBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.card_bg))
         }
         return ViewHolder(cardView)
     }

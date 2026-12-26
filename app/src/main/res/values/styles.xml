@@ -1,5 +1,8 @@
 <resources>
-    <!-- Leanback theme required by BrowseFragment. The brand colour is also
-         applied in code via setBrandColor(). -->
-    <style name="Theme.TVLauncher" parent="Theme.Leanback" />
+    <!-- Leanback theme required by BrowseSupportFragment. Dark window background
+         so the launcher looks like a normal TV app, not a washed-out screen. -->
+    <style name="Theme.TVLauncher" parent="Theme.Leanback">
+        <item name="android:windowBackground">@color/bg_dark</item>
+        <item name="android:colorBackground">@color/bg_dark</item>
+    </style>
 </resources>

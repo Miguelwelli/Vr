@@ -52,7 +52,8 @@ class MainFragment : BrowseSupportFragment() {
     private fun setupUi() {
         setTitle(clockFormat.format(Date()))
         headersState = HEADERS_DISABLED
-        brandColor = ContextCompat.getColor(requireContext(), R.color.brand)
+        brandColor = ContextCompat.getColor(requireContext(), R.color.bg_dark)
+        setSearchAffordanceColor(ContextCompat.getColor(requireContext(), R.color.brand))
     }
 
     private fun loadRows() {
