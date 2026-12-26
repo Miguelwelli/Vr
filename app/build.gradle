@@ -11,13 +11,24 @@ android {
 
     // Stable, committed keystore so every CI build keeps the same signature
     // and the launcher can be updated on the TV without uninstalling first.
+    // If the file is missing, fall back to the auto-generated debug keystore
+    // (still a signed, installable APK).
     signingConfigs {
         release {
-            storeFile file('release-key.p12')
-            storePassword 'android'
-            keyAlias 'vrlauncher'
-            keyPassword 'android'
-            storeType 'PKCS12'
+            def p12 = file('release-key.p12')
+            if (p12.exists()) {
+                storeFile p12
+                storePassword 'android'
+                keyAlias 'vrlauncher'
+                keyPassword 'android'
+                storeType 'PKCS12'
+            } else {
+                def dbg = file(System.getProperty('user.home') + '/.android/debug.keystore')
+                storeFile dbg
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
         }
     }
 
