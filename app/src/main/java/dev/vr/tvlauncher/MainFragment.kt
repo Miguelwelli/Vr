@@ -7,7 +7,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
-import androidx.leanback.app.BrowseFragment
+import androidx.leanback.app.BrowseSupportFragment
 import androidx.leanback.widget.ArrayObjectAdapter
 import androidx.leanback.widget.HeaderItem
 import androidx.leanback.widget.ListRow
@@ -23,7 +23,7 @@ import java.util.Locale
  * The home screen. Shows a live clock as the title and two rows:
  * the installed apps and a few system shortcuts.
  */
-class MainFragment : BrowseFragment() {
+class MainFragment : BrowseSupportFragment() {
 
     private lateinit var rowsAdapter: ArrayObjectAdapter
     private val handler = Handler(Looper.getMainLooper())
