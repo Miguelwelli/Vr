@@ -454,17 +454,39 @@ final class NowPlaying {
             if (host.music != null) host.music.openPlayer();
             return;
         }
-        try {
-            Intent launch = host.getPackageManager().getLaunchIntentForPackage(track.pkg);
-            if (launch != null) {
+        Intent launch = launchIntent(track.pkg);
+        if (launch != null) {
+            try {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 host.startActivity(launch);
                 return;
+            } catch (Throwable e) {
+                Safe.log(host, "sessions-open", e);
             }
-        } catch (Throwable e) {
-            Safe.log(host, "sessions-open", e);
         }
         host.show("Este app não pode ser aberto pela tela inicial.");
+    }
+
+    /**
+     * Intent de abertura do app que publicou a sessão.
+     *
+     * <p>Muitos apps de TV só declaram a atividade LEANBACK, e nesse caso
+     * {@code getLaunchIntentForPackage()} devolve nulo. Por isso a procura começa pela atividade
+     * leanback e só depois tenta a comum.
+     */
+    Intent launchIntent(String pkg) {
+        PackageManager pm = host.getPackageManager();
+        try {
+            Intent leanback = pm.getLeanbackLaunchIntentForPackage(pkg);
+            if (leanback != null) return leanback;
+        } catch (Throwable ignored) {
+        }
+        try {
+            return pm.getLaunchIntentForPackage(pkg);
+        } catch (Throwable e) {
+            Safe.log(host, "sessions-launch", e);
+            return null;
+        }
     }
 
     /** Chamado quando a ponte do player interno informa um novo segundo. */

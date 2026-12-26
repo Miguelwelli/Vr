@@ -866,15 +866,15 @@ final class Launcher extends Glass {
             if (host.music != null) host.music.openPlayer();
             return;
         }
-        try {
-            Intent launch = host.getPackageManager().getLaunchIntentForPackage(track.pkg);
-            if (launch != null) {
+        Intent launch = media.launchIntent(track.pkg);
+        if (launch != null) {
+            try {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 host.startActivity(launch);
                 return;
+            } catch (Throwable e) {
+                Safe.log(host, "open-track", e);
             }
-        } catch (Throwable e) {
-            Safe.log(host, "open-track", e);
         }
         host.show("Não foi possível abrir " + track.app);
     }

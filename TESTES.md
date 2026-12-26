@@ -15,7 +15,7 @@ fato, o que não foi, e o roteiro para fechar a conta na TV.
 | Contrato entre classes e API mínima | `python3 tools/check/check.py` | 0 avisos |
 | Geometria da tela inicial | `python3 tools/check/layout.py` | 32/32 checagens |
 | Contraste dos textos | `node skills/apple-design/scripts/contrast.mjs` | ver tabela abaixo |
-| Prévia HTML | revisão de código (sem navegador no ambiente) | sem erro de script na leitura |
+| Prévia HTML (JavaScript, tags e zonas de foco) | `python3 tools/check/preview.py` | 3/3 checagens |
 | JSON/XSD do manifesto | conferência manual contra o `build-lume.sh` | serviço e permissões declarados |
 
 ### O que cada uma garante
@@ -28,6 +28,8 @@ fato, o que não foi, e o roteiro para fechar a conta na TV.
   em `Launcher.java` ficou órfã. Também garante que `getNetworkCapabilities`,
   `areAnimatorsEnabled`, `canRequestPackageInstalls` e `RECEIVER_EXPORTED` continuam isolados em
   `SdkCalls.java` com guarda de `SDK_INT`.
+- **Prévia.** O JavaScript da página passa por `node --check`, as tags abrem e fecham na ordem
+  certa e há 14 elementos navegáveis marcados. Não é renderização: isso só no navegador.
 - **Geometria.** As constantes reais de `Launcher.java` e `NowControls.java` são lidas e
   conferidas: margens, distância entre pílulas, capa × texto, transporte × barra, terceiro card de
   "Continuar assistindo" fora da tela (1420 > 1280), simetria dos seis cards dentro do painel,

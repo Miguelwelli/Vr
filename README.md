@@ -98,6 +98,8 @@ Requisitos: JDK 17, Android SDK Platform 34, Build Tools 34.0.0, `ANDROID_HOME` 
 ```sh
 python3 tools/check/check.py     # contrato entre classes + API mínima
 python3 tools/check/layout.py    # geometria da tela (32 checagens)
+python3 tools/check/preview.py   # prévia HTML: JavaScript, tags e zonas de foco
+npm --prefix tools/check install && node tools/check/parse.mjs   # sintaxe Java
 ```
 
 `check.py` confere que os painéis (`Store`, `ControlCenter`, `ControlGlass`, `Music`,

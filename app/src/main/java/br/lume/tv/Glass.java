@@ -320,6 +320,8 @@ abstract class Glass extends View {
 
     /** Ondas concêntricas sutis: o "eco" circular da referência, sem imagem de fundo. */
     void waves(float cx, float cy, float alpha) {
+        // O shader do fundo ainda está no Paint: sem limpar, as ondas sairiam com ele.
+        paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.6f);
         for (int i = 0; i < 9; i++) {
