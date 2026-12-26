@@ -21,26 +21,41 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages & accept licenses
+      - name: Set up Android SDK (manual)
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          # Try a few known command-line tools builds until one downloads.
+          for VER in 11076708 10406996 9477386 9123335; do
+            if curl -fsSL -o /tmp/cmdtools.zip "https://dl.google.com/android/repository/commandlinetools-linux-${VER}_latest.zip"; then
+              if unzip -tq /tmp/cmdtools.zip >/dev/null 2>&1; then
+                echo "Downloaded commandlinetools build $VER"
+                break
+              fi
+            fi
+            echo "Build $VER failed, trying next"
+          done
+          unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Install Gradle
         run: |
           if ! command -v gradle >/dev/null 2>&1; then
             GRADLE_VER=8.5
-            curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
             unzip -q /tmp/gradle.zip -d /opt
             echo "/opt/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
           fi
           gradle --version
 
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          gradle assembleRelease --no-daemon
         env:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}
 
