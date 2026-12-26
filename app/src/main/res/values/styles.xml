@@ -1,0 +1,5 @@
+<resources>
+    <!-- Leanback theme required by BrowseFragment. The brand colour is also
+         applied in code via setBrandColor(). -->
+    <style name="Theme.TVLauncher" parent="Theme.Leanback" />
+</resources>

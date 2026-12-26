@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">VR TV Launcher</string>
+    <string name="row_apps">Apps</string>
+    <string name="row_settings">Ajustes</string>
+    <string name="action_settings">Configurações</string>
+    <string name="action_apps">Gerenciar apps</string>
+</resources>

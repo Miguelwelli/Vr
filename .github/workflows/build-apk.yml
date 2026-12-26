@@ -1,0 +1,51 @@
+name: Build TV Launcher APK
+
+# Builds a signed release APK on every push and uploads it as a downloadable
+# artifact. Open the workflow run, go to "Artifacts", and download
+# vr-tv-launcher-apk.zip -> app-release.apk.
+on:
+  push:
+    branches: ["main", "arena/a38aa629-vr"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages & accept licenses
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Install Gradle
+        run: |
+          if ! command -v gradle >/dev/null 2>&1; then
+            GRADLE_VER=8.5
+            curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /opt
+            echo "/opt/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
+          fi
+          gradle --version
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vr-tv-launcher-apk
+          path: app/build/outputs/apk/release/*.apk
