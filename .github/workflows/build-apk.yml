@@ -42,15 +42,13 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-      - name: Install Gradle
+      - name: Install Gradle 8.5 (pinned; do not use runner's preinstalled gradle)
         run: |
-          if ! command -v gradle >/dev/null 2>&1; then
-            GRADLE_VER=8.5
-            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
-            unzip -q /tmp/gradle.zip -d /opt
-            echo "/opt/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
-          fi
-          gradle --version
+          GRADLE_VER=8.5
+          curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d "$HOME/gradle-tools"
+          echo "$HOME/gradle-tools/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
+          "$HOME/gradle-tools/gradle-${GRADLE_VER}/bin/gradle" --version
 
       - name: Verify keystore (drop to debug fallback if unreadable)
         run: |
@@ -67,7 +65,7 @@ jobs:
           export ANDROID_HOME=$HOME/android-sdk
           # assembleDebug first so the debug keystore exists for the fallback path
           set +e
-          gradle assembleDebug assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          "$HOME/gradle-tools/gradle-8.5/bin/gradle" assembleDebug assembleRelease --no-daemon --stacktrace > build.log 2>&1
           rc=$?
           set -e
           tail -n 200 build.log
