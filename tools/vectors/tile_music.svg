@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+<defs>
+<linearGradient id="pearl" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffedf8"/></linearGradient>
+</defs>
+<path fill="url(#pearl)" d="M36.5 17.8L78 8.6C83.4 7.3 86 8.5 86 14V69.3C86 78 81.4 82.1 72.4 83.7C65 85.1 59.1 82.7 58.1 76.3C56.9 69.4 61.6 65.1 69 63.6L76 62.1Q79 61.4 79 57.7V32.1Q79 29.5 76.2 30.2L40.2 38.3Q37.3 38.8 37.3 42V80Q37.3 91.7 23.2 93.9C15.5 95.2 9.6 92.1 8.9 85.6C8.2 79 13 75.6 20.4 73.9L27.5 72.4Q30.6 71.6 30.6 68V25Q30.6 19 36.5 17.8Z"/>
+</svg>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:label="Lume TV" android:allowBackup="false" android:hardwareAccelerated="true"
+        android:banner="@drawable/banner" android:icon="@drawable/icon" android:theme="@style/Lume">
+        <activity android:name="br.lume.tv.HomeActivity" android:exported="true" android:banner="@drawable/banner"
+            android:launchMode="singleTask" android:screenOrientation="landscape"
+            android:stateNotNeeded="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!--
+            Serviço sem interface. O Android só entrega MediaSessionManager.getActiveSessions()
+            a um app com accesso a notificações habilitado. O launcher usa apenas as sessões de
+            mídia (título, artista, capa, posição e duração); o texto das notificações é ignorado.
+        -->
+        <service android:name="br.lume.tv.MediaService" android:exported="true"
+            android:label="Lume TV"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
+        <activity android:name="br.lume.tv.ErrorActivity" android:exported="false"
+            android:process=":erro" android:screenOrientation="landscape"
+            android:excludeFromRecents="true" android:theme="@style/Lume" />
+        <provider android:name="br.lume.tv.Store$Files" android:authorities="${applicationId}.files"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

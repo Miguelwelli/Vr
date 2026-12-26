@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+<defs>
+<linearGradient id="pearl" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffedf8"/></linearGradient>
+</defs>
+<circle cx="50" cy="50" r="44" fill="url(#pearl)"/>
+<g stroke="#e8227e" stroke-linecap="round">
+<path stroke-width="2.6" opacity="0.8" transform="rotate(0 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(30 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(60 50 50)" d="M50 11v4"/>
+<path stroke-width="2.6" opacity="0.8" transform="rotate(90 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(120 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(150 50 50)" d="M50 11v4"/>
+<path stroke-width="2.6" opacity="0.8" transform="rotate(180 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(210 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(240 50 50)" d="M50 11v4"/>
+<path stroke-width="2.6" opacity="0.8" transform="rotate(270 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(300 50 50)" d="M50 11v4"/>
+<path stroke-width="1.5" opacity="0.48" transform="rotate(330 50 50)" d="M50 11v4"/>
+<path fill="none" stroke-width="5.5" d="M50 49 33 37M50 50 72 34"/>
+</g>
+<circle fill="#df1270" cx="50" cy="50" r="4.2"/>
+<path stroke="#ff859c" stroke-width="1.9" stroke-linecap="round" d="M46 43 67 79"/>
+<circle cx="50" cy="50" r="2.4" fill="white"/>
+</svg>

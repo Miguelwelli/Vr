@@ -1,0 +1,6 @@
+{
+  "name": "lume-musica-build",
+  "private": true,
+  "scripts": { "build": "node gerar.cjs" },
+  "devDependencies": { "@babel/core": "7.28.5", "@babel/preset-env": "7.28.5", "acorn": "8.15.0" }
+}

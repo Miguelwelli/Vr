@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+<defs>
+<linearGradient id="tube" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff1742"/><stop offset="0.5" stop-color="#ff0032"/><stop offset="1" stop-color="#f6022d"/></linearGradient>
+</defs>
+<path fill="url(#tube)" d="M50 16.5C56 16.5 78 16.6 86 18.7Q94 20.9 96.3 29.1C98.5 37.2 98.5 62.8 96.3 70.9Q94 79.1 86 81.3C78 83.4 56 83.5 50 83.5S22 83.4 14 81.3Q6 79.1 3.7 70.9C1.5 62.8 1.5 37.2 3.7 29.1Q6 20.9 14 18.7C22 16.6 44 16.5 50 16.5Z"/>
+<path fill="white" d="M40.4 35.4L65.6 50L40.4 64.6Z"/>
+</svg>

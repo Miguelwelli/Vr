@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lume TV — referência visual 1280 × 720</title>
+<style>
+  /* ==========================================================================
+     Tokens do design "Azul Lume".
+     Os mesmos valores estão em app/src/main/java/br/lume/tv/Glass.java.
+     ========================================================================== */
+  :root {
+    --sky-top: #0a4fe0;
+    --sky-mid: #1557e6;
+    --sky-mid2: #2078f2;
+    --sky-bottom: #2e9bff;
+    --ink: #ffffff;            /* texto principal, 5,1:1 na pior combinação com o véu */
+    --ink-soft: #e8f2ff;       /* texto secundário a partir de 18 px */
+    --ink-label: #f2f8ff;      /* rótulos de 12–14 px */
+    --ink-dark: #0d2a63;       /* tinta sobre pílula branca 8,9:1 sobre #ffffff */
+    --red: #ff3b30;            /* progresso de vídeo */
+    --glass: rgba(255, 255, 255, .13);
+    --glass-2: rgba(255, 255, 255, .20);
+    --glass-edge: rgba(255, 255, 255, .38);
+    --panel: rgba(255, 255, 255, .16);
+    --focus: #ffffff;
+    --radius-pill: 23px;
+    --radius-card: 18px;
+    --radius-panel: 36px;
+    --shadow: 0 18px 40px rgba(2, 8, 34, .45);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #061334; color: #fff; overflow: hidden; }
+
+  /* O palco é sempre 1280 × 720 e é escalado para caber na janela. */
+  #stage-wrap {
+    position: fixed; inset: 0; display: grid; place-items: center;
+  }
+  #stage {
+    position: relative; width: 1280px; height: 720px; overflow: hidden;
+    background:
+      radial-gradient(720px 720px at 1180px 690px, rgba(34, 184, 255, .40), rgba(26, 140, 255, .10) 55%, rgba(19, 79, 208, 0) 100%),
+      linear-gradient(115deg, var(--sky-top) 0%, var(--sky-mid) 30%, var(--sky-mid2) 62%, var(--sky-bottom) 100%);
+    transform-origin: center center;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 30px 80px rgba(0,0,0,.55);
+  }
+  /* véu do topo e do rodapé: garantem o contraste do relógio e do painel */
+  #stage::before,
+  #stage::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; }
+  /* véu do topo: relógio e pílulas sobre fundo escurecido (branco acima de 8:1) */
+  #stage::before { top: 0; height: 208px; background: linear-gradient(180deg, rgba(0,26,82,.40), rgba(0,26,82,.12) 60%, rgba(0,26,82,0)); }
+  /* véu do rodapé: sem ele, branco sobre #2e9bff fica em 2,9:1 */
+  #stage::after { top: 336px; bottom: 0; background: linear-gradient(180deg, rgba(0,24,63,0), rgba(0,24,63,.35) 22%, rgba(0,24,63,.45) 55%, rgba(0,24,63,.50)); }
+
+  /* ondas circulares à direita */
+  .waves { position: absolute; right: -132px; top: -110px; width: 900px; height: 900px; pointer-events: none; }
+  .waves i {
+    position: absolute; inset: 0; border-radius: 50%; border: 1.6px solid rgba(255,255,255,.055);
+  }
+  .waves i:nth-child(1) { inset: 300px; border-color: rgba(255,255,255,.075); }
+  .waves i:nth-child(2) { inset: 226px; }
+  .waves i:nth-child(3) { inset: 152px; }
+  .waves i:nth-child(4) { inset: 78px; }
+  .waves i:nth-child(5) { inset: 4px; }
+  .waves i:nth-child(6) { inset: -70px; }
+  .waves i:nth-child(7) { inset: -144px; }
+  .waves i:nth-child(8) { inset: -218px; }
+  .waves i:nth-child(9) { inset: -292px; }
+
+  .layer { position: absolute; inset: 0; z-index: 2; }
+
+  /* ---------------- topo ---------------- */
+  .pills { position: absolute; left: 64px; top: 34px; display: flex; gap: 14px; }
+  .pill {
+    height: 46px; border-radius: var(--radius-pill); display: flex; align-items: center;
+    gap: 10px; padding: 0 20px; font-size: 19px; font-weight: 600; color: var(--ink);
+    background: var(--glass); border: 1px solid var(--glass-edge);
+    backdrop-filter: blur(14px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.40), 0 6px 18px rgba(2,8,34,.18);
+    transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
+  }
+  .pill svg { width: 20px; height: 20px; }
+  .pill.focus { background: var(--glass-2); box-shadow: 0 0 0 3px var(--focus), 0 10px 26px rgba(2,8,34,.35); }
+  #p-store { width: 122px; } #p-apps { width: 114px; } #p-config { width: 208px; }
+
+  .state { position: absolute; right: 64px; top: 30px; display: flex; align-items: center; gap: 16px; }
+  .clock { text-align: right; margin-right: 4px; border-radius: 24px; padding: 2px 12px; }
+  .clock .t { font-size: 27px; font-weight: 700; letter-spacing: -.2px; text-shadow: 0 2px 6px rgba(0,26,82,.40); }
+  .clock .d { font-size: 13px; color: var(--ink-label); margin-top: 1px; }
+  .disc {
+    width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    background: rgba(255,255,255,.17); border: 1px solid rgba(255,255,255,.36);
+  }
+  .disc svg { width: 20px; height: 20px; }
+  .clock.focus, .disc.focus { box-shadow: 0 0 0 3px var(--focus); background: rgba(255,255,255,.28); }
+
+  /* ---------------- tocando agora ---------------- */
+  .now { position: absolute; left: 64px; top: 206px; width: 560px; }
+  .cover {
+    position: absolute; left: 0; top: 0; width: 152px; height: 152px; border-radius: 20px;
+    overflow: hidden; box-shadow: var(--shadow); outline: 1.3px solid rgba(255,255,255,.40);
+    background: linear-gradient(150deg, #2a63c9, #12386f);
+    display: grid; place-items: center;
+  }
+  .cover .art { position: absolute; inset: 0; background: linear-gradient(150deg, #2b3a6b 0%, #101a3a 55%, #470f2f 100%); }
+  .cover .art::after {
+    content: "TRAP BR"; position: absolute; left: 10px; bottom: 10px; font-size: 13px; font-weight: 800;
+    letter-spacing: 2px; color: rgba(255,255,255,.85);
+  }
+  .cover .badge {
+    position: absolute; right: 4px; top: -8px; width: 40px; height: 40px; border-radius: 13px;
+    background: rgba(255,255,255,.92); display: grid; place-items: center; color: #1466e0;
+    z-index: 3; box-shadow: 0 6px 14px rgba(2,8,34,.35);
+  }
+  .cover .badge svg { width: 20px; height: 20px; }
+  .eyebrow { position: absolute; left: 180px; top: 16px; font-size: 14px; font-weight: 600; letter-spacing: .3px; color: var(--ink-label); }
+  .title { position: absolute; left: 180px; top: 40px; width: 380px; font-size: 38px; font-weight: 700; line-height: 1.05; text-shadow: 0 3px 8px rgba(0,16,51,.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subtitle { position: absolute; left: 180px; top: 92px; width: 380px; font-size: 19px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .transport { position: absolute; left: 180px; top: 138px; display: flex; align-items: center; gap: 12px; }
+  .round {
+    display: grid; place-items: center; border-radius: 50%; background: var(--glass);
+    border: 1px solid var(--glass-edge); transition: box-shadow .14s ease, background .14s ease;
+  }
+  .round.small { width: 42px; height: 42px; }
+  .round.big { width: 52px; height: 52px; background: #fff; border-color: #fff; }
+  .round.big svg { fill: var(--ink-dark); }
+  .round svg { width: 20px; height: 20px; fill: #fff; }
+  .round.focus, .ouvir.focus { box-shadow: 0 0 0 3px var(--focus), 0 8px 22px rgba(2,8,34,.35); }
+  .ouvir {
+    margin-left: 14px; height: 44px; min-width: 132px; border-radius: 22px; background: #fff;
+    color: var(--ink-dark); font-size: 18px; font-weight: 600; display: flex; align-items: center;
+    justify-content: center; gap: 10px; padding: 0 20px;
+  }
+  .ouvir svg { width: 18px; height: 18px; fill: var(--ink-dark); }
+
+  .bar { position: absolute; left: 64px; top: 462px; width: 1088px; }
+  .bar .track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.30); position: relative; }
+  .bar .fill { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: #fff; }
+  .bar .knob { position: absolute; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transform: translateX(-7px); }
+  .bar .times { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-label); margin-top: 14px; }
+
+  .empty { position: absolute; left: 180px; top: 58px; width: 400px; }
+  .empty .t { font-size: 26px; font-weight: 700; }
+  .empty .h { font-size: 18px; color: var(--ink-soft); margin-top: 12px; }
+  .empty .act { margin-top: 26px; display: inline-block; background: #fff; color: var(--ink-dark); font-weight: 600; font-size: 18px; padding: 12px 26px; border-radius: 22px; }
+
+  /* ---------------- continuar assistindo ---------------- */
+  .watch { position: absolute; left: 680px; top: 226px; width: 640px; }
+  .label { font-size: 14px; font-weight: 600; letter-spacing: .4px; color: var(--ink-label); }
+  .watch .row { position: absolute; left: 0; top: 18px; display: flex; gap: 16px; }
+  .watch .label { position: absolute; left: 0; top: 0; }
+  .wcard { width: 236px; flex: 0 0 auto; }
+  .wcard .thumb {
+    position: relative; width: 236px; height: 133px; border-radius: 14px; overflow: hidden;
+    outline: 1.2px solid rgba(255,255,255,.30); box-shadow: 0 14px 30px rgba(2,8,34,.35);
+    transition: box-shadow .16s ease;
+  }
+  .wcard .thumb .img { position: absolute; inset: 0; }
+  .wcard .thumb .img::after { content: ""; position: absolute; inset: 45% 0 0 0; background: linear-gradient(180deg, rgba(0,12,36,0), rgba(0,12,36,.40)); }
+  .wcard .thumb .prog { position: absolute; left: 14px; right: 14px; bottom: 14px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.35); }
+  .wcard .thumb .prog i { display: block; height: 5px; border-radius: 3px; background: var(--red); }
+  .wcard .app { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--ink-label); }
+  .wcard .name {
+    margin-top: 3px; font-size: 15px; font-weight: 600; line-height: 1.25; color: #fff;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    text-shadow: 0 2px 6px rgba(0,12,36,.55);
+  }
+  .wcard.focus .thumb { box-shadow: 0 0 0 3px var(--focus), 0 18px 36px rgba(2,8,34,.45); }
+  .wcard.focus .name { color: #fff; }
+
+  /* ---------------- favoritos ---------------- */
+  .docklabel { position: absolute; left: 64px; top: 500px; }
+  .dock {
+    position: absolute; left: 64px; top: 520px; width: 1152px; height: 164px; border-radius: var(--radius-panel);
+    background: linear-gradient(180deg, rgba(255,255,255,.24) 0%, rgba(217,236,255,.14) 22%, rgba(199,227,255,.08) 74%, rgba(159,210,255,.18) 100%);
+    border: 1.4px solid rgba(255,255,255,.46);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -30px 60px rgba(255,255,255,.10), 0 20px 44px rgba(2,8,34,.28);
+    backdrop-filter: blur(16px) saturate(150%);
+  }
+  .cards { position: absolute; left: 77px; top: 534px; display: flex; gap: 14px; }
+  .fav {
+    position: relative; width: 176px; height: 136px; border-radius: var(--radius-card); overflow: hidden;
+    display: grid; place-items: center; transition: transform .18s cubic-bezier(.2,.9,.3,1.2), box-shadow .18s ease;
+    outline: 1.3px solid rgba(255,255,255,.35);
+  }
+  .fav svg { width: 78px; height: 78px; filter: drop-shadow(0 4px 10px rgba(2,8,34,.35)); }
+  .fav::after {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 26px;
+    background: linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,0));
+  }
+  .fav.focus { transform: scale(1.055); box-shadow: 0 0 0 3px var(--focus), 0 22px 44px rgba(2,8,34,.50); z-index: 3; }
+
+  /* ---------------- rodapé de ajuda (só no preview) ---------------- */
+  .hint {
+    position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px;
+    color: rgba(255,255,255,.62); z-index: 5;
+  }
+  #demo {
+    position: fixed; left: 16px; bottom: 16px; z-index: 10; font-size: 12px; color: #cfe4ff;
+    background: rgba(4, 14, 40, .78); border: 1px solid rgba(255,255,255,.18); border-radius: 12px;
+    padding: 10px 12px; display: grid; gap: 8px; max-width: 300px;
+  }
+  #demo b { font-size: 12px; letter-spacing: .4px; text-transform: uppercase; color: #9fc6ff; }
+  #demo button {
+    font: inherit; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.24);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer;
+  }
+  #demo button[aria-pressed="true"] { background: #2e9bff; border-color: #2e9bff; color: #061334; font-weight: 700; }
+  #demo .row { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <div id="stage" role="application" aria-label="Prévia do Lume TV">
+    <div class="waves"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+    <div class="layer">
+      <!-- topo esquerdo -->
+      <div class="pills">
+        <div class="pill" id="p-store" data-zone="pills" data-index="0">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h16l-1.2 11.2A2 2 0 0 1 16.8 21H7.2a2 2 0 0 1-2-1.8L4 8Z"/><path d="M8.5 8V6.5a3.5 3.5 0 0 1 7 0V8"/></svg>
+          <span>Store</span>
+        </div>
+        <div class="pill" id="p-apps" data-zone="pills" data-index="1">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+          <span>Apps</span>
+        </div>
+        <div class="pill" id="p-config" data-zone="pills" data-index="2">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M4.6 7.2l2 1.2M17.4 15.6l2 1.2M4.6 16.8l2-1.2M17.4 8.4l2-1.2"/></svg>
+          <span>Configurações</span>
+        </div>
+      </div>
+
+      <!-- topo direito: hora, data e estado reais -->
+      <div class="state">
+        <div class="clock" id="clock" data-zone="state" data-index="0">
+          <div class="t" id="clock-time">--:--</div>
+          <div class="d" id="clock-date">—</div>
+        </div>
+        <div class="disc" id="wifi" data-zone="state" data-index="1" title="Rede">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 8.6a13 13 0 0 1 17 0"/><path d="M6.5 12.2a8.6 8.6 0 0 1 11 0"/><path d="M9.6 15.8a4.2 4.2 0 0 1 4.8 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>
+        </div>
+        <div class="disc" id="storage" data-zone="state" data-index="2" title="Armazenamento">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M6.5 13.5h7" stroke-width="3"/><circle cx="17.2" cy="9.4" r="1.1" fill="currentColor"/></svg>
+        </div>
+      </div>
+
+      <!-- meio esquerdo -->
+      <div class="now" id="now"></div>
+
+      <!-- barra de progresso larga -->
+      <div class="bar" id="bar"></div>
+
+      <!-- meio direito -->
+      <div class="watch" id="watch"></div>
+
+      <!-- rodapé -->
+      <div class="docklabel label">APLICATIVOS FAVORITOS</div>
+      <div class="dock"></div>
+      <div class="cards" id="cards"></div>
+
+      <div class="hint">Setas e Enter: navegação do controle remoto · Mouse: passar e clicar · D: dados de demonstração</div>
+    </div>
+  </div>
+</div>
+
+<div id="demo">
+  <b>Dados de demonstração</b>
+  <div class="row">
+    <button id="dm-on" aria-pressed="true">Tocando agora</button>
+    <button id="dm-off" aria-pressed="false">Nada tocando</button>
+  </div>
+  <div class="row">
+    <button id="dm-watch-on" aria-pressed="true">Com “Continuar”</button>
+    <button id="dm-watch-off" aria-pressed="false">Sem “Continuar”</button>
+  </div>
+  <span id="demo-note">A prévia usa o relógio real do navegador. No APK, esses dados vêm do MediaSessionManager.</span>
+</div>
+
+<script>
+/* ----------------------------------------------------------------------------
+   Modelo de dados da prévia.
+
+   No APK, `now` e `watching` saem de NowPlaying.java (MediaSessionManager +
+   Lume Música). Aqui há dados de exemplo porque o navegador não tem sessões de
+   mídia do Android: é a única parte simulada, e o botão de demonstração troca
+   entre "com mídia" e "nada tocando" para conferir os dois estados da tela.
+   ---------------------------------------------------------------------------- */
+const demo = {
+  withMedia: true,
+  withWatch: true,
+  now: {
+    app: "Lume Música",
+    title: "Na Laje",
+    subtitle: "Nilo  ·  Busca",
+    position: 16,
+    duration: 378,
+    playing: true
+  },
+  watching: [
+    { app: "YouTube", title: "Meridionopole · Roges Ale Luiz Nas…", progress: 0.42, tint: "#c0392b" },
+    { app: "Netflix", title: "Free das Batistas · Migração", progress: 0.18, tint: "#3b2f6b" },
+    { app: "Prime Video", title: "Segunda temporada · Episódio 4", progress: 0.66, tint: "#123f6b" }
+  ]
+};
+
+const apps = [
+  { name: "TV", tint: ["#1b2a46", "#0b1424"], glyph: '<svg viewBox="0 0 64 64"><rect x="6" y="16" width="52" height="32" rx="7" fill="#eaf2ff"/><path d="M24 24l14 8-14 8z" fill="#1b2a46"/></svg>' },
+  { name: "YouTube", tint: ["#ffffff", "#eef4ff"], glyph: '<svg viewBox="0 0 64 64"><rect x="6" y="16" width="52" height="32" rx="9" fill="#ff2b2b"/><path d="M27 24l13 8-13 8z" fill="#fff"/></svg>' },
+  { name: "Netflix", tint: ["#e50914", "#8c0007"], glyph: '<svg viewBox="0 0 64 64"><rect x="20" y="10" width="9" height="44" fill="#0d0d0d"/><rect x="35" y="10" width="9" height="44" fill="#0d0d0d"/><path d="M20 10h9l15 44h-9z" fill="#2b2b2b"/></svg>' },
+  { name: "Play Store", tint: ["#ffffff", "#e8f5ff"], glyph: '<svg viewBox="0 0 64 64"><path d="M18 12l30 20-30 20z" fill="#34a853"/><path d="M18 12l18 12-6 8z" fill="#4285f4"/><path d="M18 52l18-12-6-8z" fill="#fbbc04"/><path d="M36 24l12 8-12 8z" fill="#ea4335"/></svg>' },
+  { name: "Kodi", tint: ["#eef4ff", "#cfdff5"], glyph: '<svg viewBox="0 0 64 64"><path d="M32 8l24 24-24 24L8 32z" fill="none" stroke="#17b4f0" stroke-width="6"/></svg>' },
+  { name: "Música", tint: ["#ff5ec4", "#c2247e"], glyph: '<svg viewBox="0 0 64 64"><circle cx="25" cy="44" r="8" fill="#fff"/><rect x="31" y="14" width="6" height="30" fill="#fff"/><path d="M37 14c10 2 12 10 8 16-3-8-8-9-8-9z" fill="#fff"/></svg>' }
+];
+
+/* ---------------- relógio e estado reais do navegador ---------------- */
+const timeEl = document.getElementById('clock-time');
+const dateEl = document.getElementById('clock-date');
+const dayFmt = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function tick() {
+  const now = new Date();
+  timeEl.textContent = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const d = dayFmt.format(now);
+  dateEl.textContent = d.charAt(0).toUpperCase() + d.slice(1);
+}
+
+const wifi = document.getElementById('wifi');
+function readNetwork() {
+  wifi.style.opacity = navigator.onLine ? '1' : '.45';
+  wifi.title = navigator.onLine ? 'Rede conectada' : 'Sem conexão';
+}
+
+async function readStorage() {
+  if (!navigator.storage || !navigator.storage.estimate) { document.getElementById('storage').title = 'Armazenamento indisponível'; return; }
+  try {
+    const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+    const used = quota > 0 ? usage / quota : 0;
+    document.getElementById('storage').title = 'Armazenamento usado: ' + Math.round(used * 100) + '%';
+  } catch (e) { /* sem estimativa: o ícone fica neutro */ }
+}
+
+/* ---------------- desenho das seções ---------------- */
+const nowEl = document.getElementById('now');
+const barEl = document.getElementById('bar');
+const watchEl = document.getElementById('watch');
+const cardsEl = document.getElementById('cards');
+
+function fmtTime(s) {
+  s = Math.max(0, Math.round(s));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function renderNow() {
+  if (!demo.withMedia) {
+    nowEl.innerHTML = `
+      <div class="eyebrow" style="left:0;top:16px">TOCANDO AGORA</div>
+      <div class="empty">
+        <div class="t" style="position:absolute;left:0;top:34px">Nada tocando agora</div>
+        <div class="h" style="position:absolute;left:0;top:80px">Toque para permitir o acesso a notificações.</div>
+        <div class="act" data-zone="now" data-index="0" style="position:absolute;left:0;top:126px">Permitir</div>
+      </div>`;
+    barEl.innerHTML = '';
+    return;
+  }
+  const n = demo.now;
+  const pct = n.duration > 0 ? Math.max(0, Math.min(1, n.position / n.duration)) : 0;
+  nowEl.innerHTML = `
+    <div class="cover">
+      <div class="art"></div>
+      <div class="badge"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="17" r="3.4"/><path d="M10.6 17V5.6l8 1.8v8.2a3.4 3.4 0 1 1-1.8-3V8.6l-4.4-1V17z"/></svg></div>
+    </div>
+    <div class="eyebrow">${n.playing ? 'TOCANDO AGORA' : 'EM PAUSA'}  ·  ${n.app.toUpperCase()}</div>
+    <div class="title">${n.title}</div>
+    <div class="subtitle">${n.subtitle}</div>
+    <div class="transport">
+      <div class="round small" data-zone="now" data-index="0" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M7 5h2.4v14H7zM19 5v14L9.6 12z"/></svg></div>
+      <div class="round big" data-zone="now" data-index="1" aria-label="${n.playing ? 'Pausar' : 'Reproduzir'}">
+        ${n.playing ? '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"/></svg>'
+                   : '<svg viewBox="0 0 24 24"><path d="M7 4.5 20 12 7 19.5z"/></svg>'}
+      </div>
+      <div class="round small" data-zone="now" data-index="2" aria-label="Próxima"><svg viewBox="0 0 24 24"><path d="M14.6 5H17v14h-2.4zM5 5v14l9.4-7z"/></svg></div>
+      <div class="ouvir" data-zone="now" data-index="3" aria-label="Ouvir">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Ouvir
+      </div>
+    </div>`;
+  barEl.innerHTML = `
+    <div class="track"><div class="fill" style="width:${pct * 100}%"></div><div class="knob" style="left:${pct * 100}%"></div></div>
+    <div class="times"><span>${fmtTime(n.position)}</span><span>−${fmtTime(n.duration - n.position)}</span></div>`;
+}
+
+function renderWatch() {
+  if (!demo.withWatch || demo.watching.length === 0) { watchEl.innerHTML = ''; return; }
+  watchEl.innerHTML = `
+    <div class="label">CONTINUAR ASSISTINDO</div>
+    <div class="row">
+      ${demo.watching.map((w, i) => `
+        <div class="wcard" data-zone="watch" data-index="${i}">
+          <div class="thumb">
+            <div class="img" style="background:linear-gradient(150deg, ${w.tint}, #071127)"></div>
+            <div class="prog"><i style="width:${Math.round(w.progress * 100)}%"></i></div>
+          </div>
+          <div class="app">${w.app}</div>
+          <div class="name">${w.title}</div>
+        </div>`).join('')}
+    </div>`;
+}
+
+function renderCards() {
+  cardsEl.innerHTML = apps.map((a, i) => `
+    <div class="fav" data-zone="dock" data-index="${i}" aria-label="${a.name}"
+         style="background:linear-gradient(160deg, ${a.tint[0]}, ${a.tint[1]})">${a.glyph}</div>`).join('');
+}
+
+/* ---------------- foco (mesma máquina do Launcher.java) ---------------- */
+const zones = { pills: 3, state: 3, now: 4, watch: 0, dock: 6 };
+let focus = { zone: 'dock', index: 0 };
+const last = { dock: 0 };
+
+function items() {
+  return Array.from(document.querySelectorAll('[data-zone]'));
+}
+
+function paint() {
+  for (const el of items()) {
+    const z = el.dataset.zone, i = Number(el.dataset.index);
+    el.classList.toggle('focus', z === focus.zone && i === focus.index);
+  }
+  const active = document.querySelector('[data-zone="' + focus.zone + '"][data-index="' + focus.index + '"]');
+  if (active) active.setAttribute('aria-current', 'true');
+}
+
+function setFocus(zone, index) {
+  if (focus.zone === 'dock') last.dock = focus.index;
+  const max = zone === 'watch' ? Math.max(0, demo.watching.length - 1)
+            : zone === 'now' ? (demo.withMedia ? 3 : 0)
+            : zones[zone] - 1;
+  focus = { zone, index: Math.max(0, Math.min(max, index)) };
+  paint();
+}
+
+function move(dx, dy) {
+  const hasNow = demo.withMedia;
+  const hasWatch = demo.withWatch && demo.watching.length > 0;
+  switch (focus.zone) {
+    case 'pills':
+      if (dx > 0) focus.index < 2 ? setFocus('pills', focus.index + 1) : setFocus('state', 0);
+      else if (dx < 0) setFocus('pills', focus.index - 1);
+      else if (dy > 0) hasNow ? setFocus('now', 1) : hasWatch ? setFocus('watch', 0) : setFocus('dock', last.dock);
+      break;
+    case 'state':
+      if (dx < 0) focus.index > 0 ? setFocus('state', focus.index - 1) : setFocus('pills', 2);
+      else if (dx > 0) setFocus('state', focus.index + 1);
+      else if (dy > 0) hasWatch ? setFocus('watch', 0) : hasNow ? setFocus('now', 1) : setFocus('dock', last.dock);
+      break;
+    case 'now':
+      if (dy > 0) setFocus('dock', last.dock);
+      else if (dy < 0) setFocus('pills', 2);
+      else if (dx > 0 && focus.index === 3 && hasWatch) setFocus('watch', 0);
+      else if (dx !== 0) setFocus('now', focus.index + dx);
+      break;
+    case 'watch':
+      if (dy > 0) setFocus('dock', last.dock);
+      else if (dy < 0) setFocus('state', 1);
+      else if (dx < 0) focus.index > 0 ? setFocus('watch', focus.index - 1) : hasNow ? setFocus('now', 3) : null;
+      else if (dx > 0) setFocus('watch', focus.index + 1);
+      break;
+    default:
+      if (dx !== 0) setFocus('dock', focus.index + dx);
+      else if (dy < 0) {
+        const cx = 77 + focus.index * 190 + 88;
+        if (hasWatch && cx >= 640) setFocus('watch', Math.max(0, Math.round((cx - 680) / 252)));
+        else if (hasNow) setFocus('now', 1);
+        else setFocus('pills', Math.min(2, Math.floor(focus.index / 2)));
+      }
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (map[e.key]) { e.preventDefault(); move(...map[e.key]); return; }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); return; }
+  if (e.key === 'd' || e.key === 'D') { e.preventDefault(); setDemo(!demo.withMedia); }
+});
+
+document.addEventListener('mousemove', (e) => {
+  const el = e.target.closest ? e.target.closest('[data-zone]') : null;
+  if (!el) return;
+  const z = el.dataset.zone, i = Number(el.dataset.index);
+  if (z !== focus.zone || i !== focus.index) setFocus(z, i);
+});
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest ? e.target.closest('[data-zone]') : null;
+  if (!el) return;
+  setFocus(el.dataset.zone, Number(el.dataset.index));
+  activate();
+});
+
+function activate() {
+  if (focus.zone === 'now' && focus.index === 1) {
+    demo.now.playing = !demo.now.playing;
+    renderNow(); paint();
+  }
+  if (focus.zone === 'now' && !demo.withMedia) {
+    document.getElementById('demo-note').textContent =
+      'No APK, "Permitir" abre Configurações → Acesso a notificações.';
+  }
+  if (focus.zone === 'dock') {
+    document.querySelectorAll('.fav').forEach((el, i) => {
+      el.style.outline = i === focus.index ? '1.3px solid rgba(255,255,255,.9)' : '1.3px solid rgba(255,255,255,.35)';
+    });
+  }
+}
+
+/* ---------------- demonstração ---------------- */
+function setDemo(withMedia) {
+  demo.withMedia = withMedia;
+  document.getElementById('dm-on').setAttribute('aria-pressed', String(withMedia));
+  document.getElementById('dm-off').setAttribute('aria-pressed', String(!withMedia));
+  renderNow();
+  setFocus('dock', 0);
+  paint();
+}
+
+document.getElementById('dm-on').onclick = () => setDemo(true);
+document.getElementById('dm-off').onclick = () => setDemo(false);
+document.getElementById('dm-watch-on').onclick = () => {
+  demo.withWatch = true;
+  document.getElementById('dm-watch-on').setAttribute('aria-pressed', 'true');
+  document.getElementById('dm-watch-off').setAttribute('aria-pressed', 'false');
+  renderWatch(); paint();
+};
+document.getElementById('dm-watch-off').onclick = () => {
+  demo.withWatch = false;
+  document.getElementById('dm-watch-on').setAttribute('aria-pressed', 'false');
+  document.getElementById('dm-watch-off').setAttribute('aria-pressed', 'true');
+  renderWatch(); paint();
+};
+
+/* ---------------- escala do palco e início ---------------- */
+function fit() {
+  const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  document.getElementById('stage').style.transform = 'scale(' + s + ')';
+}
+
+window.addEventListener('resize', fit);
+tick(); setInterval(tick, 1000);
+readNetwork(); setInterval(readNetwork, 15000);
+readStorage();
+renderNow(); renderWatch(); renderCards(); fit(); paint();
+</script>
+</body>
+</html>

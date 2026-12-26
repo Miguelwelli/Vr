@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data: https:; media-src 'self' file: https: blob:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; script-src 'self' file:; connect-src https://api.audius.co https://itunes.apple.com; frame-src 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#091721">
+<title>Lume Música · Liquid Glass</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="compat.js"></script>
+<script defer src="espectro.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="app" data-page="home">
+  <div class="atmosphere" aria-hidden="true"><div id="scenery"></div><canvas width="24" height="14" id="wash"></canvas><div class="tint"></div><div class="ambient"></div><div id="aurora"></div><canvas id="mist" width="480" height="240"></canvas></div>
+  <header>
+    <button class="brand" data-go="home" aria-label="Lume Música, início"><i data-icon="lume"></i><span>Lume Música</span></button>
+    <nav class="glass" aria-label="Menu principal">
+      <div class="lens" aria-hidden="true"></div>
+      <button data-go="home" aria-current="page"><i data-icon="home"></i>Início</button>
+      <button data-go="search"><i data-icon="search"></i>Buscar</button>
+      <button data-go="library"><i data-icon="library"></i><span><span class="your">Sua </span>Biblioteca</span></button>
+    </nav>
+    <div class="account"><time id="clock"></time><button class="avatar" data-do="profile" aria-label="Perfil e preferências de Miguel"></button></div>
+  </header>
+  <main>
+    <section id="home" aria-label="Início">
+      <div class="feature">
+        <div class="kicker"><i class="signal"><b></b><b></b><b></b><b></b><b></b></i>Em destaque</div>
+        <div id="details" aria-live="polite"></div>
+        <div class="actions">
+          <button class="primary" data-do="heroPlay" id="heroPlay"></button>
+          <button class="glass circle" data-do="saveHero" id="saveHero"></button>
+          <button class="glass circle" data-do="more" aria-label="Mais opções"><i data-icon="more"></i></button>
+        </div>
+        <div id="netStatus" class="netStatus" role="status" hidden></div>
+      </div>
+      <div id="pages" aria-label="Destaques"></div>
+      <section class="shelf" aria-labelledby="shelfHeading">
+        <div class="shelfTop"><h2 id="shelfHeading">Feito para você</h2><div class="buttons">
+          <button class="glass circle" data-do="earlier" aria-label="Playlists anteriores"><i data-icon="left"></i></button>
+          <button class="glass circle" data-do="later" aria-label="Próximas playlists"><i data-icon="right"></i></button>
+        </div></div>
+        <div id="strip"></div>
+      </section>
+    </section>
+    <section id="view" class="scroll" hidden></section>
+  </main>
+  <footer class="player glass" aria-label="Player">
+    <div class="song">
+      <button id="now" data-do="expand" aria-label="Ver música em reprodução"></button>
+      <button class="ctrl" id="saveSong" data-do="saveSong"></button>
+    </div>
+    <div class="controls">
+      <div class="transport">
+        <button class="ctrl mode" id="shuffle" data-do="shuffle" aria-label="Ordem aleatória"><i data-icon="shuffle"></i></button>
+        <button class="ctrl skip" data-do="previous" aria-label="Música anterior"><i data-icon="previous"></i></button>
+        <button id="play" data-do="toggle" class="circle"></button>
+        <button class="ctrl skip" data-do="next" aria-label="Próxima música"><i data-icon="next"></i></button>
+        <button class="ctrl mode" id="repeat" data-do="repeat" aria-label="Repetir"><i data-icon="repeat"></i></button>
+      </div>
+      <div class="seek"><span id="elapsed">0:00</span><input aria-label="Posição da música" type="range" min="0" max="24" step="0.01" value="0" id="progress"><span id="duration">0:24</span></div>
+    </div>
+    <div class="tools">
+      <button class="ctrl" data-do="queue" aria-label="Fila de reprodução"><i data-icon="queue"></i></button>
+      <div class="volumeBox"><button class="ctrl" id="speaker" data-do="mute" aria-label="Silenciar"><i data-icon="volume"></i></button>
+      <input aria-label="Volume" type="range" min="0" max="100" value="72" id="volume"></div>
+      <button class="ctrl" id="expand" data-do="expand" aria-label="Expandir player"><i data-icon="expand"></i></button>
+    </div>
+  </footer>
+</div>
+<dialog id="popup" class="glass" aria-labelledby="modalTitle"></dialog>
+<div id="toast" class="glass" role="status"></div>
+<input id="localFiles" type="file" multiple hidden accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.opus,.aac">
+<audio id="audio" preload="none" playsinline></audio>
+</body>
+</html>

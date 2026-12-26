@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+<defs>
+<linearGradient id="pearl" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffedf8"/></linearGradient>
+<radialGradient id="knob" cx=".32" cy=".16" r=".89"><stop offset="0" stop-color="#ffffff"/><stop offset="0.3333333333333333" stop-color="#ffffff"/><stop offset="0.6666666666666666" stop-color="#ffeef4"/><stop offset="1" stop-color="#ffc6d4"/></radialGradient>
+<linearGradient id="side" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffecd9"/><stop offset="0.5" stop-color="#fff3f6"/><stop offset="1" stop-color="#ffc9db"/></linearGradient>
+<linearGradient id="stem" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#ffe0f0"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#fff0f2"/></linearGradient>
+</defs>
+<path fill="url(#side)" d="M7 63V72Q7 76 13 79L43 94Q50 97 57 94L87 79Q93 76 93 72V63Z"/>
+<path fill="url(#pearl)" d="M8.7 59 43 42.2Q50 39 57 42.2L90 58.3Q97 62.8 89 67.5L57 83.2Q50 86.5 43 83.2L11 67.5Q4 64 8.7 59Z"/>
+<ellipse fill="#ff6d80" cx="50" cy="61.5" rx="12.3" ry="6.1"/>
+<ellipse fill="#e9284a" cx="50" cy="60.5" rx="9.4" ry="4.4"/>
+<path d="M45.5 26H54.5V61Q50 64 45.5 61Z" fill="url(#stem)"/>
+<circle cx="50" cy="20" r="16" fill="url(#knob)"/>
+<ellipse cx="45" cy="12" rx="5" ry="3" fill="#fff"/><ellipse cx="74" cy="61" rx="6.8" ry="3.5" fill="#ff3450"/>
+<ellipse cx="74" cy="59.4" rx="6.5" ry="3.1" fill="#ff8392"/>
+</svg>

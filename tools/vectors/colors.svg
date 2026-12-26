@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+<defs>
+<linearGradient id="petal0" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffce39"/><stop offset="1" stop-color="#ff8600"/></linearGradient>
+<linearGradient id="petal1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff7761"/><stop offset="1" stop-color="#ff2b28"/></linearGradient>
+<linearGradient id="petal2" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff67b2"/><stop offset="1" stop-color="#fa197f"/></linearGradient>
+<linearGradient id="petal3" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c588ff"/><stop offset="1" stop-color="#8f41dc"/></linearGradient>
+<linearGradient id="petal4" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#72afff"/><stop offset="1" stop-color="#426bec"/></linearGradient>
+<linearGradient id="petal5" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#48e5ed"/><stop offset="1" stop-color="#00aedd"/></linearGradient>
+<linearGradient id="petal6" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b2ed51"/><stop offset="1" stop-color="#70c735"/></linearGradient>
+<linearGradient id="petal7" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffeb41"/><stop offset="1" stop-color="#ffbf0a"/></linearGradient>
+</defs>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal0)" opacity=".79" transform="rotate(0 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal1)" opacity=".79" transform="rotate(45 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal2)" opacity=".79" transform="rotate(90 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal3)" opacity=".79" transform="rotate(135 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal4)" opacity=".79" transform="rotate(180 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal5)" opacity=".79" transform="rotate(225 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal6)" opacity=".79" transform="rotate(270 50 50)"/>
+<rect x="37.4" y="3" width="25.2" height="43.6" rx="12.6" fill="url(#petal7)" opacity=".79" transform="rotate(315 50 50)"/>
+</svg>

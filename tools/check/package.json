@@ -1,0 +1,14 @@
+{
+  "name": "lume-tv-check",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Verificações do código Java do Lume TV sem Android SDK",
+  "type": "module",
+  "scripts": {
+    "parse": "node parse.mjs",
+    "all": "node parse.mjs && python3 check.py && python3 layout.py"
+  },
+  "devDependencies": {
+    "java-parser": "^3.0.0"
+  }
+}

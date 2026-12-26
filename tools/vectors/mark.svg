@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 100" width="180" height="100">
+<defs>
+<linearGradient id="ice" x1="0" x2=".85" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#f8fcff"/><stop offset="1" stop-color="#e0ecff"/></linearGradient>
+<linearGradient id="base" x1="0" x2=".95" y1=".6" y2=".4"><stop offset="0" stop-color="#98b4e2"/><stop offset="0.5" stop-color="#f5fbff"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+<linearGradient id="top" x1="0" x2=".85" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#e2f1ff"/></linearGradient>
+</defs>
+<g>
+<path fill="url(#base)" d="M9 79Q9 95 24 90L72 63C82 57 82 47 75 42L62 35L59 49L23 69Z"/>
+<path fill="url(#ice)" d="M9 79V23C9 12 17 7 27 12L40 20L31 31V77Q31 85 36 83L24 90Q9 96 9 79Z"/>
+<path fill="url(#top)" d="M9 23C9 12 17 7 27 12L72 38Q88 48 72 63L66 66Q73 60 59 53L24 33Q9 25 9 34Z"/>
+</g><g fill="url(#ice)">
+<path d="M92 21H105.6V34.3H116.5V44.6H105.6V70.5Q105.6 77.7 112.2 77.7L116.5 77.3V87.6Q114 88.4 108.1 88.4C97.5 88.4 92 83.7 92 72.9V44.6H84.4V34.3H92Z"/>
+<path d="M119.7 34.3H134.6L146.4 74.5H146.9L158.7 34.3H173.2L154.5 87.9H138.4Z"/>
+</g>
+</svg>
