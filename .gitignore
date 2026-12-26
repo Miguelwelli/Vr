@@ -7,3 +7,6 @@ local.properties
 *.keystore
 *.apk
 node_modules/
+
+# artefatos de download (não versionar)
+*.zip
