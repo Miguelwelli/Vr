@@ -1,7 +1,42 @@
+diff --git a/horizon/crates/horizon-client-input/Cargo.toml b/horizon/crates/horizon-client-input/Cargo.toml
+index 57615d92..582720de 100644
+--- a/horizon/crates/horizon-client-input/Cargo.toml
++++ b/horizon/crates/horizon-client-input/Cargo.toml
+@@ -11,7 +11,7 @@ horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
+ horizon-client-core = { path = "../horizon-client-core" }
+ horizon-hooks = { path = "../horizon-hooks" }
+ horizon-threads = { path = "../horizon-threads" }
+-winit = "0.30.13"
++winit = { version = "0.30.13", default-features = false }
+ log = "0.4"
+ png = "0.18"
+ [target.'cfg(not(target_os = "android"))'.dependencies]
+diff --git a/horizon/crates/horizon-client-lib/Cargo.toml b/horizon/crates/horizon-client-lib/Cargo.toml
+index 5fb16b98..3e2323f3 100644
+--- a/horizon/crates/horizon-client-lib/Cargo.toml
++++ b/horizon/crates/horizon-client-lib/Cargo.toml
+@@ -65,7 +65,7 @@ horizon-narrator = { path = "../horizon-narrator" }
+ # client-lib builds/tests unify the same dependency set and reuse compiled artifacts.
+ horizon-mod-package = { path = "../horizon-mod-package", default-features = false, features = ["index", "junction", "runtime-process"] }
+ wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl", "naga-ir"] }
+-winit = "0.30.13"
++winit = { version = "0.30.13", default-features = false }
+ pollster = "0.4"
+ bytemuck = { version = "1.24", features = ["derive"] }
+ glam = "0.30"
 diff --git a/horizon/crates/horizon-client-render/Cargo.toml b/horizon/crates/horizon-client-render/Cargo.toml
-index d7a49cc8..ef5ed550 100644
+index d7a49cc8..5d2f13f2 100644
 --- a/horizon/crates/horizon-client-render/Cargo.toml
 +++ b/horizon/crates/horizon-client-render/Cargo.toml
+@@ -70,7 +70,7 @@ symphonia = { version = "0.5", default-features = false, features = ["ogg", "vor
+ unicode-bidi = "0.3.18"
+ ureq = { version = "2", default-features = false, features = ["tls"] }
+ wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl", "naga-ir"] }
+-winit = "0.30.13"
++winit = { version = "0.30.13", default-features = false }
+ zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
+ 
+ [target.'cfg(unix)'.dependencies]
 @@ -79,7 +79,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "time
  [target.'cfg(windows)'.dependencies]
  wgpu = { version = "31.0.1", default-features = false, features = ["dx12"] }
@@ -12,10 +47,32 @@ index d7a49cc8..ef5ed550 100644
  
  [features]
 diff --git a/horizon/crates/horizon-client/Cargo.toml b/horizon/crates/horizon-client/Cargo.toml
-index 031bb26b..5cc81247 100644
+index 031bb26b..5396884e 100644
 --- a/horizon/crates/horizon-client/Cargo.toml
 +++ b/horizon/crates/horizon-client/Cargo.toml
-@@ -130,7 +130,7 @@ winit = { version = "0.30.13", features = ["android-game-activity"] }
+@@ -65,7 +65,9 @@ horizon-mods = { path = "../horizon-mods", default-features = false, features =
+ # client-lib builds/tests unify the same dependency set and reuse compiled artifacts.
+ horizon-mod-package = { path = "../horizon-mod-package", default-features = false, features = ["index", "junction", "runtime-process"] }
+ wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl", "naga-ir"] }
+-winit = "0.30.13"
++# Pojarush iOS port: no default features (they pull wayland/x11 into the
++# iOS build); desktop targets re-enable them below.
++winit = { version = "0.30.13", default-features = false }
+ pollster = "0.4"
+ bytemuck = { version = "1.24", features = ["derive"] }
+ glam = "0.30"
+@@ -117,6 +119,10 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "time
+ # (dxcompiler.dll beside the game, gfx/dx12_compiler.rs).
+ wgpu = { version = "31.0.1", default-features = false, features = ["dx12"] }
+ 
++[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
++# Desktop window backends (off on iOS: wayland-backend cannot build there).
++winit = { version = "0.30.13", features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
++
+ [target.'cfg(target_os = "macos")'.dependencies]
+ # Splitscreen: a window filling a monitor goes over its menu bar (game/runtime/split/windows.rs
+ # `above_menu_bar`); all already in the tree through winit and wgpu.
+@@ -130,7 +136,7 @@ winit = { version = "0.30.13", features = ["android-game-activity"] }
  android-activity = { version = "0.6.1", features = ["game-activity"] }
  jni = "0.21"
  
@@ -236,6 +293,19 @@ index 06852563..3ae59730 100644
  pub mod android;
  /// The deterministic commands microbenchmark harness, for its example only:
  /// not part of the shipped game or the mod surface.
+diff --git a/horizon/crates/horizon-splitscreen/Cargo.toml b/horizon/crates/horizon-splitscreen/Cargo.toml
+index b8c97a85..e256f678 100644
+--- a/horizon/crates/horizon-splitscreen/Cargo.toml
++++ b/horizon/crates/horizon-splitscreen/Cargo.toml
+@@ -7,7 +7,7 @@ rust-version.workspace = true
+ description = "Splitscreen's window layouts and Setup map: where each player's view goes, without a window or a Game"
+ 
+ [dependencies]
+-winit = "0.30.13"
++winit = { version = "0.30.13", default-features = false }
+ 
+ [lints]
+ workspace = true
 diff --git a/horizon/crates/horizon-threads/src/heap_owner.rs b/horizon/crates/horizon-threads/src/heap_owner.rs
 index 41408dec..e677d51a 100644
 --- a/horizon/crates/horizon-threads/src/heap_owner.rs
