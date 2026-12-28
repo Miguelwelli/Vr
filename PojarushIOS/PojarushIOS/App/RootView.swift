@@ -1,8 +1,10 @@
 import SwiftUI
 
 // Root shell: the Rust/Java area switch at the top (one tap apart, like the
-// Android app), the section tabs on the side (em paisagem, tela cheia) or
-// bottom (retrato) and the profile button at the top right.
+// Android app), the section tab bar pinned at the bottom in every
+// orientation, and the profile button at the top right. The window always
+// fills the screen (all orientations declared — landscape-only letterboxed
+// the app into a small rotated canvas and made buttons unreachable).
 //
 // Navigation is a plain switch — NOT a paged TabView: exactly one section
 // is mounted at a time, so paging gestures can never swallow taps, and no
@@ -40,25 +42,19 @@ struct RootView: View {
         }
     }
 
+    // One shell for every orientation: slim header on top, the section in
+    // the middle (fills the window), tab bar pinned at the bottom. No
+    // GeometryReader, no side ScrollView — the side rail's buttons sat in a
+    // ScrollView (taps that moved a pixel became scrolls) and the whole
+    // layout could shrink into a centered letterbox. Bottom-bar buttons
+    // are plain, big (>=50pt) and always visible in portrait and landscape.
     private var mainShell: some View {
-        GeometryReader { geometry in
-            let landscape = geometry.size.width > geometry.size.height
-            if landscape {
-                HStack(spacing: 0) {
-                    sidebar
-                    VStack(spacing: 0) {
-                        header
-                        sectionStack
-                    }
-                }
-            } else {
-                VStack(spacing: 0) {
-                    header
-                    sectionStack
-                    bottomBar
-                }
-            }
+        VStack(spacing: 0) {
+            header
+            sectionStack
+            bottomBar
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // Exactly one section mounted at a time (see note on RootView above).
@@ -86,57 +82,38 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var sidebar: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 4) {
-                Text("P")
-                    .font(.system(size: 22, weight: .black, design: .rounded))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-
-                ForEach(Section.allCases) { item in
-                    tabButton(item, vertical: true)
-                }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-        }
-        .frame(width: 92)
-        .background(.ultraThinMaterial)
-    }
-
     private var bottomBar: some View {
         HStack(spacing: 0) {
             ForEach(Section.allCases) { item in
-                tabButton(item, vertical: false)
+                tabButton(item)
             }
         }
         .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1)
+        }
     }
 
-    private func tabButton(_ item: Section, vertical: Bool) -> some View {
+    private func tabButton(_ item: Section) -> some View {
         let selected = section == item
         return Button {
             section = item
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: item.systemImage)
-                    .font(.system(size: vertical ? 21 : 19, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                 Text(item.title)
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.65)
             }
             .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-            .frame(maxWidth: .infinity, minHeight: vertical ? 54 : 50)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .background(selected ? Color.accentColor.opacity(0.16) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, vertical ? 2 : 0)
-        .padding(.vertical, vertical ? 2 : 0)
     }
 
     private var header: some View {

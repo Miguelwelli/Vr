@@ -28,7 +28,7 @@ struct PlayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 heroCard
-                playControls
+                versionCard
                 if preparing { progressCard }
                 if let statusText {
                     Text(statusText)
@@ -71,18 +71,15 @@ struct PlayView: View {
             Text("O Pojarush_Test3 não contém arquivos da Mojang: ele baixa o Minecraft da Mojang e o prepara no aparelho. É preciso ter o Minecraft: Java Edition.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-        .pojarushCard()
-    }
 
-    private var playControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
+            // Primary actions live in the first card so they are visible
+            // without scrolling in landscape (390pt tall screens).
             Button {
                 Task { await playTapped() }
             } label: {
                 HStack {
                     Image(systemName: "play.fill")
-                    Text(area == .rust ? "Jogar" : "Jogar")
+                    Text("Jogar")
                         .font(.title3.weight(.bold))
                 }
                 .frame(maxWidth: .infinity)
@@ -93,12 +90,9 @@ struct PlayView: View {
             .disabled(preparing)
 
             if accounts.active == nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Escolha um nome de jogador ou entre com Microsoft para jogar.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Adicionar conta") { onAddAccount?() }
-                        .buttonStyle(.borderedProminent)
-                }
+                Button("Adicionar conta") { onAddAccount?() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
             }
 
             if !isPrepared {
@@ -106,9 +100,16 @@ struct PlayView: View {
                     Task { await prepareTapped() }
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
                 .disabled(preparing)
             }
+        }
+        .pojarushCard()
+    }
 
+    private var versionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Versão do Minecraft").cardTitle("Versão do Minecraft")
             versionPickers
         }
         .pojarushCard()

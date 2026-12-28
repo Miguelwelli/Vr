@@ -18,12 +18,17 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<!-- iPhone: landscape-only, like the Android launcher (sensorLandscape).
-	     iPad keeps every orientation below. -->
+	<!-- All orientations on iPhone too. Landscape-only made iOS letterbox
+	     the app into a small rotated canvas when the phone was held portrait
+	     (black bars, tiny rotated buttons). With every orientation declared
+	     the window always fills the screen; rotate to landscape for the
+	     wide layout. iPad keeps every orientation below. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
