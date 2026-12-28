@@ -42,7 +42,7 @@ if ! command -v java >/dev/null 2>&1 || [ "$(java_major_now)" != "$JAVA_MAJOR" ]
     mkdir -p "$WORK/jdk"
     # GitHub macos-15 runners are arm64; fall back to x64 detection anyway.
     ARCH=arm64; [ "$(uname -m)" = "x86_64" ] && ARCH=x64
-    curl -sfL "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/mac/$ARCH/jdk/hotspot/normal/eclipse" \
+    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/mac/$ARCH/jdk/hotspot/normal/eclipse" \
         -o "$WORK/jdk.tar.gz"
     tar -xzf "$WORK/jdk.tar.gz" -C "$WORK/jdk" --strip-components=1
     export JAVA_HOME="$WORK/jdk"
@@ -59,7 +59,7 @@ fetch() {
     if [ -f "$2" ] && [ "$(shasum -a 1 "$2" | awk '{print $1}')" = "$3" ]; then
         return 0
     fi
-    curl -sfL "$1" -o "$2.tmp"
+    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$1" -o "$2.tmp" || { echo "::error::download failed: $1"; exit 1; }
     got="$(shasum -a 1 "$2.tmp" | awk '{print $1}')"
     [ "$got" = "$3" ] || { echo "sha1 mismatch for $1: $got != $3" >&2; exit 1; }
     mv "$2.tmp" "$2"
@@ -106,7 +106,7 @@ wc -l < "$WORK/assets.txt" | xargs echo "asset objects:"
 cat "$WORK/assets.txt" | xargs -P 8 -n 3 bash -c '
     dest="$3"; dir="$(dirname "$dest")"; mkdir -p "$dir"
     [ -f "$dest" ] && [ "$(shasum -a 1 "$dest" | awk "{print \$1}")" = "$2" ] && exit 0
-    curl -sfL "$1" -o "$dest.tmp" && mv "$dest.tmp" "$dest"
+    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$1" -o "$dest.tmp" && mv "$dest.tmp" "$dest"
 ' _
 
 # --- Prepare + pack ---------------------------------------------------------

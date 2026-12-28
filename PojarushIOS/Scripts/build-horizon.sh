@@ -32,8 +32,8 @@ apply_patch_idempotent() {
     elif git -C "$1" apply --reverse --check "$2" 2>/dev/null; then
         echo "patch already applied: $(basename "$2")"
     else
-        echo "patch does not apply (neither direction): $2" >&2
-        git -C "$1" apply --check "$2" || true
+        echo "::error::patch does not apply (neither direction): $2"
+        git -C "$1" apply --check "$2" 2>&1 | head -20 | while IFS= read -r line; do echo "::error::${line}"; done || true
         exit 1
     fi
 }
@@ -58,9 +58,18 @@ if [ "$MODE" = real ]; then
 
     echo "== Building $TARGET (horizon-ios-bridge) =="
     rustup target add "$TARGET"
-    IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" \
+    if ! IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" \
         cargo build --release --target "$TARGET" \
-            --manifest-path "$WORK/horizon-ios-bridge/Cargo.toml"
+            --manifest-path "$WORK/horizon-ios-bridge/Cargo.toml" > "$WORK/cargo-build.log" 2>&1; then
+        echo "cargo build failed; first errors:"
+        grep -E "^error(\[|:)" "$WORK/cargo-build.log" | head -30 | while IFS= read -r line; do
+            echo "::error::${line}"
+        done
+        echo "::error::cargo tail:"
+        tail -40 "$WORK/cargo-build.log" | while IFS= read -r line; do echo "::error::${line}"; done
+        exit 1
+    fi
+    tail -5 "$WORK/cargo-build.log"
     LIB="$WORK/horizon-ios-bridge/target/$TARGET/release/libhorizon_ios_bridge.a"
 else
     echo "== Horizon engine (stub): no upstream sources configured =="

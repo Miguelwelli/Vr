@@ -153,6 +153,12 @@ jobs:
           git -C "$RUNNER_TEMP/upstream" sparse-checkout set horizon
           git -C "$RUNNER_TEMP/upstream" checkout "$HORIZON_REPO_COMMIT"
 
+      - name: Install JDK 25 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: Generate the facts archive
         env:
           POJARUSH_HORIZON_REPO: ${{ runner.temp }}/upstream
