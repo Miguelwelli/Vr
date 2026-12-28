@@ -32,9 +32,7 @@ env:
 
 jobs:
   build-ipa:
-    # macos-14 (arm64) while the macos-15 pool is cancelling queued jobs;
-    # Xcode 16 from latest-stable covers the iOS 17 SDK either way.
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
