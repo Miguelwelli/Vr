@@ -79,6 +79,47 @@ index 5baef496..71e4783b 100644
          {
              let mut system = self.system();
              if let Some(board) = system.as_mut()
+diff --git a/horizon/crates/horizon-client-input/src/keybinds.rs b/horizon/crates/horizon-client-input/src/keybinds.rs
+index 0df6f608..4b684add 100644
+--- a/horizon/crates/horizon-client-input/src/keybinds.rs
++++ b/horizon/crates/horizon-client-input/src/keybinds.rs
+@@ -340,7 +340,7 @@ pub use horizon_client_core::key_display::{
+ /// A key event: what the layout writes on its key, without modifiers, names
+ /// that key from now on (`key_display::learn_layout`), so an AZERTY player's
+ /// Q key shows A.
+-#[cfg(not(target_os = "android"))]
++#[cfg(not(any(target_os = "android", target_os = "ios")))]
+ pub fn learn_layout(event: &winit::event::KeyEvent) {
+     use winit::keyboard::{Key, PhysicalKey};
+     use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+@@ -358,8 +358,8 @@ pub fn learn_layout(event: &winit::event::KeyEvent) {
+     }
+ }
+ 
+-// Android does not expose winit's unmodified key extension.
+-#[cfg(target_os = "android")]
++// Android (and iOS in the Pojarush port) does not expose winit's unmodified key extension.
++#[cfg(any(target_os = "android", target_os = "ios"))]
+ pub fn learn_layout(_event: &winit::event::KeyEvent) {}
+ 
+ /// Vanilla's name for the key the layout produced (`InputEvent.Key.getKeycode`):
+@@ -406,13 +406,13 @@ pub fn raw_key_code(physical: winit::keyboard::PhysicalKey) -> u32 {
+             NativeKeyCode::MacOS(c) | NativeKeyCode::Windows(c) => c.into(),
+             NativeKeyCode::Unidentified => 0,
+         },
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         PhysicalKey::Code(_) => {
+             use winit::platform::scancode::PhysicalKeyExtScancode;
+             physical.to_scancode().unwrap_or(0)
+         }
+-        // Android does not expose winit's platform scancode extension.
+-        #[cfg(target_os = "android")]
++        // Android (and iOS in the Pojarush port) does not expose winit's platform scancode extension.
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         PhysicalKey::Code(_) => 0,
+     }
+ }
 diff --git a/horizon/crates/horizon-client-lib/Cargo.toml b/horizon/crates/horizon-client-lib/Cargo.toml
 index 5fb16b98..bddd4284 100644
 --- a/horizon/crates/horizon-client-lib/Cargo.toml
@@ -362,7 +403,7 @@ index 674e09d5..d3f833bb 100644
          match self {
              App::Loading(loading) => {
 diff --git a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs b/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
-index 08280379..88e00a3c 100644
+index 08280379..95a5a423 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
 @@ -707,7 +707,7 @@ impl ApplicationHandler for Game<'_> {
@@ -374,6 +415,24 @@ index 08280379..88e00a3c 100644
          if let WindowEvent::Touch(touch) = event {
              if self.window.as_ref().is_some_and(|w| w.id() == id) {
                  self.android_touch(event_loop, id, touch);
+@@ -736,7 +736,7 @@ impl ApplicationHandler for Game<'_> {
+                 PhysicalKey::Code(code) => horizon_client::keybinds::key_name(code),
+                 PhysicalKey::Unidentified(_) => None,
+             };
+-            #[cfg(not(target_os = "android"))]
++            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+             let layout_key = {
+                 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+                 horizon_client::keybinds::layout_key_name(
+@@ -744,7 +744,7 @@ impl ApplicationHandler for Game<'_> {
+                     &event.key_without_modifiers(),
+                 )
+             };
+-            #[cfg(target_os = "android")]
++            #[cfg(any(target_os = "android", target_os = "ios"))]
+             let layout_key =
+                 horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
+             let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
 @@ -815,7 +815,7 @@ impl ApplicationHandler for Game<'_> {
      }
      fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
