@@ -362,6 +362,13 @@ struct PackDetailView: View {
     }
 
     private func download(_ file: ModrinthFile) async {
+        // Everything happens inside the app: the file goes straight from
+        // Modrinth (URLSession) into the launcher's own folder, with the
+        // progress shown on this sheet while it downloads.
+        busyFilename = file.filename
+        busyFraction = 0
+        doneFilename = nil
+        errorText = nil
         onDownload(file.filename)
         do {
             let version = settingsStore.settings.javaVersionId
@@ -380,10 +387,20 @@ struct PackDetailView: View {
                 }
             }
             let destination = dir.appendingPathComponent(file.filename)
-            _ = try await Downloader.shared.download(url: try MojangAPI.url(file.url), to: destination)
+            _ = try await Downloader.shared.download(url: try MojangAPI.url(file.url), to: destination) { fraction in
+                DispatchQueue.main.async { busyFraction = fraction }
+            }
+            busyFilename = nil
+            // If Modrinth doesn't report a total size, the bar may sit at 0 —
+            // show 100% on completion regardless.
+            busyFraction = 1
+            doneFilename = file.filename
+            Paths.appendLog("Pacote baixado dentro do app: \(file.filename) -> \(destination.path)")
             onFinished(nil)
-            dismiss()
         } catch {
+            busyFilename = nil
+            busyFraction = 0
+            errorText = "Não consegui baixar aqui dentro do app: \(error.localizedDescription)"
             onFinished(error.localizedDescription)
         }
     }

@@ -213,7 +213,8 @@ struct PlayView: View {
 
     private func playTapped() async {
         guard let profile = accounts.active else {
-            statusText = "Adicione uma conta primeiro (botão Conta, no topo)."
+            statusText = "Adicione uma conta primeiro."
+            onAddAccount?()
             return
         }
         if profile.microsoft {

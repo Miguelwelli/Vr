@@ -1,85 +1,137 @@
 import SwiftUI
 
 // Root shell: the Rust/Java area switch at the top (one tap apart, like the
-// Android app), the section tabs below (Jogar, Controles, Mouse, Pacotes,
-// Gráficos, Música, Interface, Outros) and the profile button at the top
-// right. The first-run onboarding opens when there is no account yet.
+// Android app), the section tabs on the side (em paisagem, tela cheia) or
+// bottom (retrato) and the profile button at the top right.
+//
+// Navigation is a plain ZStack switch — NOT a paged TabView: every section
+// stays alive (state, music player, scroll) but only the selected one is
+// hit-testable, so buttons can never be swallowed by paging gestures.
+// Fullscreen: the app is landscape-first on iPhone (Info.plist), the
+// status bar and home indicator are hidden, like the Android immersive mode.
 struct RootView: View {
     @EnvironmentObject var accounts: AccountStore
     @EnvironmentObject var settingsStore: SettingsStore
     @State private var section: Section = .home
     @State private var accountsOpen = false
-    @State private var onboardingOpen = false
+
+    private var needsOnboarding: Bool {
+        !settingsStore.settings.onboardingDone && accounts.active == nil
+    }
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                header
-                TabView(selection: $section) {
-                    PlayView()
-                        .tag(Section.home)
-                    ControlsView()
-                        .tag(Section.controls)
-                    MouseView()
-                        .tag(Section.mouse)
-                    PacksView()
-                        .tag(Section.packs)
-                    GraphicsView()
-                        .tag(Section.graphics)
-                    MusicView()
-                        .tag(Section.music)
-                    InterfaceView()
-                        .tag(Section.interface)
-                    OthersView()
-                        .tag(Section.others)
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.easeInOut(duration: 0.18), value: section)
-
-                // Tab bar (labels always visible; the Android app docks its
-                // sections the same way). Doubles as the page switcher.
-                HStack(spacing: 0) {
-                    ForEach(Section.allCases) { item in
-                        Button {
-                            section = item
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: item.systemImage)
-                                    .font(.system(size: 19, weight: .semibold))
-                                Text(item.title)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(section == item ? Color.accentColor : Color.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .background(.ultraThinMaterial)
+            if needsOnboarding {
+                OnboardingView(openAccounts: { accountsOpen = true })
+            } else {
+                mainShell
             }
         }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $accountsOpen) {
             NavigationStack {
                 AccountsView()
             }
         }
-        .onAppear {
-            if !settingsStore.settings.onboardingDone && accounts.active == nil {
-                onboardingOpen = true
+    }
+
+    private var mainShell: some View {
+        GeometryReader { geometry in
+            let landscape = geometry.size.width > geometry.size.height
+            if landscape {
+                HStack(spacing: 0) {
+                    sidebar
+                    VStack(spacing: 0) {
+                        header
+                        sectionStack
+                    }
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    sectionStack
+                    bottomBar
+                }
             }
         }
-        .sheet(isPresented: $onboardingOpen, onDismiss: {
-            settingsStore.settings.onboardingDone = true
-        }) {
-            OnboardingView(openAccounts: {
-                onboardingOpen = false
-                accountsOpen = true
-            })
+    }
+
+    // All sections stay mounted; only the selected one receives touches.
+    private var sectionStack: some View {
+        ZStack {
+            sectionLayer(.home) { PlayView(onAddAccount: { accountsOpen = true }) }
+            sectionLayer(.controls) { ControlsView() }
+            sectionLayer(.mouse) { MouseView() }
+            sectionLayer(.packs) { PacksView() }
+            sectionLayer(.graphics) { GraphicsView() }
+            sectionLayer(.music) { MusicView() }
+            sectionLayer(.interface) { InterfaceView() }
+            sectionLayer(.others) { OthersView() }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func sectionLayer<T: View>(_ target: Section, @ViewBuilder content: () -> T) -> some View {
+        content()
+            .opacity(section == target ? 1 : 0)
+            .allowsHitTesting(section == target)
+            .accessibilityHidden(section != target)
+    }
+
+    private var sidebar: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 4) {
+                Text("P")
+                    .font(.system(size: 22, weight: .black, design: .rounded))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+
+                ForEach(Section.allCases) { item in
+                    tabButton(item, vertical: true)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+        }
+        .frame(width: 92)
+        .background(.ultraThinMaterial)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 0) {
+            ForEach(Section.allCases) { item in
+                tabButton(item, vertical: false)
+            }
+        }
+        .background(.ultraThinMaterial)
+    }
+
+    private func tabButton(_ item: Section, vertical: Bool) -> some View {
+        let selected = section == item
+        return Button {
+            section = item
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: vertical ? 21 : 19, weight: .semibold))
+                Text(item.title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: vertical ? 54 : 50)
+            .background(selected ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, vertical ? 2 : 0)
+        .padding(.vertical, vertical ? 2 : 0)
     }
 
     private var header: some View {
@@ -120,9 +172,10 @@ struct RootView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -163,12 +216,12 @@ struct SkinAvatar: View {
     }
 }
 
-// First-run tour: account first (everything else waits for a profile),
-// then a note about where the files live. Skipping is one tap anywhere
-// on the later pages, like the Android tour.
+// First-run screen (full-screen content, not a stacked sheet — the old
+// sheet-on-sheet presentation could swallow the tap that opens Accounts).
+// The header account button is always reachable; "Pular" marks it done.
 struct OnboardingView: View {
     var openAccounts: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var settingsStore: SettingsStore
 
     var body: some View {
         NavigationStack {
@@ -188,8 +241,11 @@ struct OnboardingView: View {
                         openAccounts()
                     }
                     .buttonStyle(.borderedProminent)
-                    Button("Pular por enquanto") { dismiss() }
-                        .buttonStyle(.borderless)
+                    .controlSize(.large)
+                    Button("Pular por enquanto") {
+                        settingsStore.settings.onboardingDone = true
+                    }
+                    .buttonStyle(.borderless)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
