@@ -108,13 +108,17 @@ enum Paths {
 
     /// Pure path (no creation) so checks can run inside SwiftUI bodies.
     static func horizonPrivatePath(_ components: String...) -> URL {
+        horizonPrivatePath(components: components)
+    }
+
+    private static func horizonPrivatePath(components: [String]) -> URL {
         var url = privateRoot.appendingPathComponent("horizon", isDirectory: true)
         for component in components { url = url.appendingPathComponent(component, isDirectory: true) }
         return url
     }
 
     static func horizonPrivate(_ components: String...) -> URL {
-        ensure(horizonPrivatePath(components))
+        ensure(horizonPrivatePath(components: components))
     }
 
     /// Where a version is prepared (Android: prepare-26.4.1 / prepare).
