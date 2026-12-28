@@ -20,24 +20,40 @@ struct GameView: View {
     @State private var lookTotal: CGSize = .zero
     @State private var lastLookTranslation: CGSize = .zero
     @State private var lastCursorTranslation: CGSize = .zero
+    @State private var preparing = false
+    @State private var prepStage = ""
+    @State private var prepFraction: Double = 0
+    @State private var prepError: String?
 
     private var engineAvailable: Bool {
         settingsStore.settings.area == .rust ? EngineStore.horizonAvailable : EngineStore.javaRuntimeAvailable
+    }
+
+    private var currentVersionId: String {
+        settingsStore.settings.area == .rust ? settingsStore.settings.rustVersionId : settingsStore.settings.javaVersionId
+    }
+
+    private var isPreparedCurrent: Bool {
+        settingsStore.settings.area == .rust
+            ? Paths.isPreparedRust(versionId: settingsStore.settings.rustVersionId)
+            : Paths.isPreparedJava(versionId: settingsStore.settings.javaVersionId)
     }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 engineSurface
-                lookLayer(size: geometry.size)
-                if showMouse || settingsStore.settings.virtualMouse {
-                    virtualCursor(size: geometry.size)
+                if engineAvailable {
+                    lookLayer(size: geometry.size)
+                    if showMouse || settingsStore.settings.virtualMouse {
+                        virtualCursor(size: geometry.size)
+                    }
+                    stickLayer
+                    buttonsLayer(size: geometry.size)
+                    topBar
+                    bottomBanner
+                    if menuOpen { floatingMenu }
                 }
-                stickLayer
-                buttonsLayer(size: geometry.size)
-                topBar
-                bottomBanner
-                if menuOpen { floatingMenu }
             }
         }
         .ignoresSafeArea()
@@ -48,26 +64,123 @@ struct GameView: View {
         }
     }
 
-    // The surface the embedded engine draws on (Metal layer placeholder
-    // until HorizonIOS/JavaRuntimeIOS is linked; kept as a plain view so the
-    // swap is one view-body change in the port).
+    // Surface shown to the player. With an embedded engine, the engine
+    // draws here (Metal layer) under the touch overlay. Without one (every
+    // build so far) this is an honest status screen instead of a fake
+    // scenery: the launcher did its part (account + downloaded files),
+    // the native game engine has not been ported to iOS yet, so there is
+    // no world to render. Do not fake a landscape gradient here.
+    @ViewBuilder
     private var engineSurface: some View {
-        LinearGradient(
-            colors: [Color(red: 0.45, green: 0.68, blue: 0.95), Color(red: 0.62, green: 0.78, blue: 0.55), Color(red: 0.35, green: 0.28, blue: 0.20)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .overlay(
-            VStack {
-                Spacer()
-                Rectangle().fill(Color.brown.opacity(0.55)).frame(height: 90)
+        if engineAvailable {
+            LinearGradient(
+                colors: [Color(red: 0.45, green: 0.68, blue: 0.95), Color(red: 0.62, green: 0.78, blue: 0.55), Color(red: 0.35, green: 0.28, blue: 0.20)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .overlay(
+                VStack {
+                    Spacer()
+                    Rectangle().fill(Color.brown.opacity(0.55)).frame(height: 90)
+                }
+            )
+        } else {
+            engineMissingScreen
+        }
+    }
+
+    private var engineMissingScreen: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "gamecontroller.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(Color.orange)
+                        Text("O jogo ainda não roda nesta build")
+                            .font(.title3.weight(.bold))
+                    }
+
+                    Text(settingsStore.settings.area == .rust
+                         ? "O Pojarush já baixa e prepara os arquivos do Minecraft \(currentVersionId) dentro do app, mas o motor que roda o mundo (Horizon, em Rust) ainda só existe para Android. Neste IPA ele ainda não foi portado para iOS/Metal — por isso tocar em Jogar não abre o mundo."
+                         : "Na área Java, quem roda o jogo é o Minecraft original sobre uma JVM. Uma JVM para iOS ainda não está embutida neste IPA (o iOS também restringe JIT), então ainda não há como executar o Minecraft Java aqui.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        statusRow("Conta", value: accounts.active?.name ?? "nenhuma", ok: accounts.active != nil)
+                        statusRow("Arquivos do Minecraft \(currentVersionId)", value: isPreparedCurrent ? "baixados e preparados" : "ainda não", ok: isPreparedCurrent)
+                        statusRow("Motor do jogo (iOS)", value: settingsStore.settings.area == .rust ? "HorizonIOS não embutido" : "JVM iOS não embutida", ok: false)
+                    }
+                    .pojarushCard()
+
+                    if preparing {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ProgressView(value: prepFraction)
+                            Text(prepStage).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .pojarushCard()
+                    }
+
+                    if let prepError {
+                        Text(prepError).font(.subheadline).foregroundStyle(.red).pojarushCard()
+                    }
+
+                    if !isPreparedCurrent {
+                        Button(preparing ? "Preparando…" : "Baixar e preparar agora") {
+                            Task { await prepareNow() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(preparing)
+                    }
+
+                    Button("Voltar ao launcher") { dismiss() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+
+                    Link("O que falta para rodar de verdade? (mapa do port)",
+                         destination: URL(string: "https://github.com/Miguelwelli/Vr/blob/arena/679c627b-vr/docs/PORT-MAP.md")!)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(20)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-        )
-        .overlay(
-            Text("◈")
-                .font(.system(size: 44))
-                .foregroundStyle(.white.opacity(0.65))
-        )
+        }
+    }
+
+    private func statusRow(_ title: String, value: String, ok: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(ok ? Color.green : Color.orange)
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            Text(value).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @MainActor
+    private func prepareNow() async {
+        preparing = true
+        prepError = nil
+        do {
+            let onProgress: (PrepareService.Progress) -> Void = { progress in
+                DispatchQueue.main.async {
+                    prepStage = progress.stage
+                    prepFraction = progress.fraction
+                }
+            }
+            if settingsStore.settings.area == .rust {
+                try await PrepareService.prepareRust(versionId: settingsStore.settings.rustVersionId, onProgress: onProgress)
+            } else {
+                try await PrepareService.prepareJava(versionId: settingsStore.settings.javaVersionId, onProgress: onProgress)
+            }
+        } catch {
+            prepError = "Não consegui preparar: \(error.localizedDescription)"
+        }
+        preparing = false
     }
 
     private func lookLayer(size: CGSize) -> some View {

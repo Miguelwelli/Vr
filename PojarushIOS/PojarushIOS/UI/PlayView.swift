@@ -27,6 +27,10 @@ struct PlayView: View {
             : Paths.isPreparedJava(versionId: settingsStore.settings.javaVersionId)
     }
 
+    private var engineReady: Bool {
+        area == .rust ? EngineStore.horizonAvailable : EngineStore.javaRuntimeAvailable
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -64,7 +68,7 @@ struct PlayView: View {
                          : "Minecraft Java (original) · \(settingsStore.settings.javaVersionId)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(isPrepared ? "Preparado neste aparelho." : "Ainda falta baixar/preparar o jogo.")
+                    Text(isPrepared ? (engineReady ? "Preparado neste aparelho." : "Arquivos prontos — motor iOS ainda não embutido") : "Ainda falta baixar/preparar o jogo.")
                         .font(.caption)
                         .foregroundStyle(isPrepared ? Color.green : Color.orange)
                 }
