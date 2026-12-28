@@ -64,7 +64,13 @@ BUILD_STATUS=${PIPESTATUS[0]}
 set -e
 if [ "$BUILD_STATUS" -ne 0 ]; then
   echo "xcodebuild failed ($BUILD_STATUS); full log kept at build/xcodebuild.log" >&2
-  grep -E "error:|warning: .*deprecated" "$IOS_ROOT/build/xcodebuild.log" | head -n 80 >&2 || true
+  grep -E "error:" "$IOS_ROOT/build/xcodebuild.log" | head -n 80 >&2 || true
+  # Surface compiler errors as GitHub Actions annotations (readable via the
+  # check-runs API even where raw step logs/artifacts are unreachable).
+  grep -E "error:" "$IOS_ROOT/build/xcodebuild.log" | head -n 40 | while IFS= read -r line; do
+    clean="$(printf '%s' "$line" | sed 's/%/%25/g; s/\r$//' | cut -c1-480)"
+    echo "::error title=xcodebuild::$clean"
+  done
   exit "$BUILD_STATUS"
 fi
 
