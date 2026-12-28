@@ -48,6 +48,8 @@ else
 fi
 
 rm -rf "$IOS_ROOT/build"
+mkdir -p "$IOS_ROOT/build"
+set +e
 xcodebuild build \
   -project "$IOS_ROOT/PojarushIOS.xcodeproj" \
   -scheme PojarushIOS \
@@ -57,7 +59,14 @@ xcodebuild build \
   -derivedDataPath "$DD" \
   "PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID" \
   "${SIGN_ARGS[@]}" \
-  | tail -n 30
+  2>&1 | tee "$IOS_ROOT/build/xcodebuild.log" | tail -n 60
+BUILD_STATUS=${PIPESTATUS[0]}
+set -e
+if [ "$BUILD_STATUS" -ne 0 ]; then
+  echo "xcodebuild failed ($BUILD_STATUS); full log kept at build/xcodebuild.log" >&2
+  grep -E "error:|warning: .*deprecated" "$IOS_ROOT/build/xcodebuild.log" | head -n 80 >&2 || true
+  exit "$BUILD_STATUS"
+fi
 
 BUILT_APP="$(find "$DD/Build/Products" -maxdepth 2 -name 'PojarushIOS.app' | head -n 1)"
 test -n "$BUILT_APP" || { echo "PojarushIOS.app not found under $DD/Build/Products" >&2; exit 1; }

@@ -88,6 +88,15 @@ jobs:
           chmod +x PojarushIOS/Scripts/build-ipa.sh PojarushIOS/Scripts/build-core.sh
           ./PojarushIOS/Scripts/build-ipa.sh
 
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: PojarushIOS/build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload the .ipa artifact
         uses: actions/upload-artifact@v4
         with:

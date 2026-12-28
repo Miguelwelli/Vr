@@ -52,13 +52,13 @@ struct PacksView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .sheet(item: $selectedHit) { hit in
-            PackDetailView(hit: hit, kind: kind) { filename in
+            PackDetailView(hit: hit, kind: kind, onDownload: { filename in
                 busyFile = filename
-            } onFinished: { message in
+            }, onFinished: { message in
                 busyFile = nil
                 errorText = message
                 refreshToken = UUID()
-            }
+            })
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, UTType(filenameExtension: "jar") ?? .data, UTType(filenameExtension: "mrpack") ?? .data, UTType(filenameExtension: "hmod") ?? .data]) { result in
             handleImport(result)

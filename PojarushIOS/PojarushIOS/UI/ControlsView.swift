@@ -91,7 +91,7 @@ struct ControlsView: View {
     private var slidersCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Ajustes dos botões").cardTitle("Ajustes dos botões")
-            sliderRow("Opacidade dos botões", value: $settingsStore.settings.controlsOpacity, range: 0.2...1.0, format: "%.0f%%") { Int($0 * 100) }
+            sliderRow("Opacidade dos botões", value: $settingsStore.settings.controlsOpacity, range: 0.2...1.0, format: "%.0f%%") { Double(Int($0 * 100)) }
             sliderRow("Tamanho dos botões", value: $settingsStore.settings.buttonScale, range: 0.6...1.8, format: "%.1fx") { $0 }
             sliderRow("Sensibilidade da câmera", value: $settingsStore.settings.cameraSensitivity, range: 0.3...2.5, format: "%.1fx") { $0 }
             sliderRow("Tempo segurando para quebrar blocos", value: $settingsStore.settings.longPressBreakSeconds, range: 0.05...0.8, format: "%.2fs") { $0 }
