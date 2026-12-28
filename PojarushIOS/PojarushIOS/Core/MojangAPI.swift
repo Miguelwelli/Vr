@@ -83,9 +83,9 @@ enum MojangAPI {
         return try JSONDecoder().decode(VersionDetail.self, from: data)
     }
 
-    static func fetchAssetIndex(url: String, sha1 expectedSha1: String?) async throws -> AssetIndexFile {
-        let destination = Paths.sub("assets", "indexes", "index-\(expectedSha1 ?? "custom").json")
-        _ = try await Downloader.shared.download(url: try url(url), to: destination)
+    static func fetchAssetIndex(url urlString: String, sha1 expectedSha1: String?) async throws -> AssetIndexFile {
+        let destination = Paths.ensure(Paths.sub("assets", "indexes")).appendingPathComponent("index-\(expectedSha1 ?? "custom").json")
+        _ = try await Downloader.shared.download(url: try MojangAPI.url(urlString), to: destination)
         if let expectedSha1 {
             try checkSHA1(of: destination, expected: expectedSha1)
         }

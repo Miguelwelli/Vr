@@ -78,11 +78,13 @@ final class AccountStore: ObservableObject {
         ]
         var query = base
         query[kSecValueData as String] = data
-        let addStatus = SecItemAdd(query as CFDictionary, nil)
+        var addResult: CFTypeRef?
+        let addStatus = SecItemAdd(query as CFDictionary, &addResult)
         if addStatus == errSecSuccess { return true }
         if addStatus == errSecDuplicateItem {
             let update: [String: Any] = [kSecValueData as String: data]
-            return SecItemUpdate(base as CFDictionary, update as CFDictionary, nil) == errSecSuccess
+            var updateResult: CFTypeRef?
+            return SecItemUpdate(base as CFDictionary, update as CFDictionary, &updateResult) == errSecSuccess
         }
         #endif
         return false
