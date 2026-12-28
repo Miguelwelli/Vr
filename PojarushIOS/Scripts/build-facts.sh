@@ -119,6 +119,18 @@ cargo build --release --manifest-path "$REPO/horizon/Cargo.toml" -p horizon-prep
 BIN="$REPO/horizon/target/release/horizon-prepare"
 test -x "$BIN" || { echo "horizon-prepare binary not found: $BIN" >&2; exit 1; }
 
+# horizon-prepare reads its pinned inputs from --root (the Android bundle):
+# research-lock.json, the exporters folder and the prepare crate sources.
+echo "== Staging the prepare root (bundle files) =="
+cp "$REPO/horizon/research-lock.json" "$WORK/prepare-root/research-lock.json"
+# The compiled exporters bundle only exists in the APK; on a dev machine
+# --prepare compiles it from the crate sources with the JDK. Copy if present.
+if [ -d "$REPO/horizon/exporters" ]; then
+    cp -R "$REPO/horizon/exporters" "$WORK/prepare-root/exporters"
+fi
+mkdir -p "$WORK/prepare-root/crates"
+cp -R "$REPO/horizon/crates/horizon-prepare" "$WORK/prepare-root/crates/horizon-prepare"
+
 echo "== horizon-prepare --prepare --complete =="
 if ! "$BIN" --prepare --complete \
     --root "$WORK/prepare-root" \
