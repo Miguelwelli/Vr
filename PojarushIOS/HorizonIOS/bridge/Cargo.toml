@@ -34,7 +34,7 @@ horizon-threads = { path = "../upstream/horizon/crates/horizon-threads" }
 log = "0.4"
 
 [patch.crates-io]
-winit = { path = "../winit" }
+winit = { path = "../winit", default-features = false, features = ["rwh_06"] }
 
 [profile.release]
 # The IPA is sideloaded; symbol size is not worth link time here.
