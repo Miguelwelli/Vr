@@ -53,6 +53,9 @@ if [ "$MODE" = real ]; then
     apply_patch_idempotent "$POJARUSH_WINIT_DIR" "$ENGINE_DIR/patches/winit-ios-embed.patch"
 
     cp -R "$ENGINE_DIR/bridge" "$WORK/horizon-ios-bridge"
+    # Seed the upstream lockfile so dependency versions match the tested
+    # Android build (the winit patch then swaps that one source to path).
+    cp "$POJARUSH_HORIZON_REPO/horizon/Cargo.lock" "$WORK/horizon-ios-bridge/Cargo.lock" 2>/dev/null || true
     ln -s "$POJARUSH_HORIZON_REPO" "$WORK/upstream"
     ln -s "$POJARUSH_WINIT_DIR" "$WORK/winit"
 
