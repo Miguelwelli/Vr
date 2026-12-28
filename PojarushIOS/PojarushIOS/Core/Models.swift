@@ -175,8 +175,8 @@ enum DefaultLayouts {
             ControlButton(id: "attack", text: "ATK", layer: "play", x: 0.775, y: 0.50, width: dim(52), height: dim(52), visibility: "ALWAYS", press: key(50), tap: [], toggle: [], image: nil),
             ControlButton(id: "place", text: "USE", layer: "play", x: 0.925, y: 0.44, width: dim(48), height: dim(48), visibility: "ALWAYS", press: [], tap: key(33), toggle: [], image: "interact"),
             ControlButton(id: "sneak", text: "⇩", layer: "play", x: 0.815, y: 0.78, width: dim(44), height: dim(44), visibility: "ALWAYS", press: [], tap: [], toggle: key(59), image: nil),
-            ControlButton(id: "inventory", text: "INV", layer: "play", x: 0.575, y: 0.08, width: dim(44), height: dim(44), visibility: "ALWAYS", press: [], tap: key(34), toggle: [], image: "inv"),
-            ControlButton(id: "chat", text: "T", layer: "play", x: 0.505, y: 0.05, width: dim(40), height: dim(40), visibility: "ALWAYS", press: [], tap: [ControlAction(t: "key", code: 46), ControlAction(t: "keyboard", code: nil)], toggle: [], image: "chat_button"),
+            ControlButton(id: "inventory", text: "INV", layer: "play", x: 0.575, y: 0.08, width: dim(44), height: dim(44), visibility: "ALWAYS", press: [], tap: key(33), toggle: [], image: "inv"),
+            ControlButton(id: "chat", text: "T", layer: "play", x: 0.505, y: 0.05, width: dim(40), height: dim(40), visibility: "ALWAYS", press: [], tap: [ControlAction(t: "key", code: 48), ControlAction(t: "keyboard", code: nil)], toggle: [], image: "chat_button"),
             ControlButton(id: "menu", text: "☰", layer: "always", x: 0.035, y: 0.05, width: dim(44), height: dim(44), visibility: "ALWAYS", press: [], tap: [ControlAction(t: "menu", code: nil)], toggle: [], image: nil),
         ]
         return ControlLayout(

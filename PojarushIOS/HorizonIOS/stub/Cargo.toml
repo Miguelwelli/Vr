@@ -1,0 +1,15 @@
+# Stub build of the Horizon engine ABI: same symbols as the real bridge
+# (../bridge) but no engine inside. Scripts/build-horizon.sh builds this
+# when the upstream Horizon sources are not provided (local builds), so the
+# launcher always links PojarushHorizon.xcframework and reports
+# pojarush_horizon_available() == false.
+[package]
+name = "horizon-ios-stub"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Proprietary-WandersTest3"
+description = "Stub Horizon engine ABI for launcher-only iOS builds"
+
+[lib]
+name = "horizon_ios_stub"
+crate-type = ["staticlib"]

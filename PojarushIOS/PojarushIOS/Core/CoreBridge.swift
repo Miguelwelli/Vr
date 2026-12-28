@@ -79,9 +79,10 @@ enum EngineStore {
     static var horizonFrameworkName = "HorizonIOS"
     static var javaRuntimeName = "JavaRuntimeIOS"
 
+    // The Swift app always links PojarushHorizon.xcframework; the embedded
+    // stub build answers false here, the real Horizon engine true.
     static var horizonAvailable: Bool {
-        Bundle.main.url(forResource: horizonFrameworkName, withExtension: "framework", subdirectory: "Frameworks") != nil
-            || Bundle.main.url(forResource: horizonFrameworkName, withExtension: "framework") != nil
+        HorizonBridge.available
     }
 
     static var javaRuntimeAvailable: Bool {

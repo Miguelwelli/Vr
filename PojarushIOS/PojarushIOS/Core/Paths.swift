@@ -94,6 +94,80 @@ enum Paths {
         return FileManager.default.fileExists(atPath: marker.path) && FileManager.default.fileExists(atPath: jar.path)
     }
 
+    // MARK: - Private engine folders (the real Horizon engine)
+    //
+    // Android keeps these in its internal files dir; here they live under
+    // Library/Application Support (not shown in the Files app): the prepared
+    // resources the engine reads, the Mojang staging download and the
+    // engine home. Layout mirrors HorizonManager on Android.
+
+    static var privateRoot: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Pojarush_Test3", isDirectory: true)
+    }
+
+    /// Pure path (no creation) so checks can run inside SwiftUI bodies.
+    static func horizonPrivatePath(_ components: String...) -> URL {
+        var url = privateRoot.appendingPathComponent("horizon", isDirectory: true)
+        for component in components { url = url.appendingPathComponent(component, isDirectory: true) }
+        return url
+    }
+
+    static func horizonPrivate(_ components: String...) -> URL {
+        ensure(horizonPrivatePath(components))
+    }
+
+    /// Where a version is prepared (Android: prepare-26.4.1 / prepare).
+    static func prepareRootPath(versionId: String) -> URL {
+        horizonPrivatePath(versionId == "26.3" ? "prepare" : "prepare-26.4.1")
+    }
+
+    /// The prepared resources the engine is pointed at with --resources
+    /// (Android: <prepareRoot>/.local/horizon-client/<version>).
+    static func resourcesDirPath(versionId: String) -> URL {
+        prepareRootPath(versionId: versionId)
+            .appendingPathComponent(".local/horizon-client/\(versionId)", isDirectory: true)
+    }
+
+    /// The Mojang download staging area (Android: horizon/minecraft), in
+    /// official-launcher layout: versions/, assets/, libraries/.
+    static func stagingDirPath() -> URL {
+        horizonPrivatePath("minecraft")
+    }
+
+    /// The engine home (Android: horizon/home; HOME and HORIZON_HOME).
+    static func horizonHomeDir() -> URL {
+        horizonPrivate("home")
+    }
+
+    static func horizonCacheDir() -> URL {
+        horizonPrivate("cache")
+    }
+
+    /// The published facts archive for a version (horizon-prepare tables),
+    /// downloaded once from the horizon-facts GitHub Release.
+    static func factsZipPath(versionId: String) -> URL {
+        horizonPrivatePath("horizon-facts-\(versionId).zip")
+    }
+
+    /// Mirrors Android's HorizonManager.isPrepared: the prepared resources
+    /// exist and were made by a preparer of this engine's format
+    /// (26.4.1 → output_version 6, 26.3 → 5; see RustVersion.kt).
+    static func isPreparedRustReal(versionId: String) -> Bool {
+        let dir = resourcesDirPath(versionId: versionId)
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("horizon-resources.json").path) else {
+            return false
+        }
+        let expected = versionId == "26.3" ? 5 : 6
+        let stamp = dir.appendingPathComponent("horizon-prepare.json")
+        guard let data = try? Data(contentsOf: stamp),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let version = (object["output_version"] as? NSNumber)?.intValue else {
+            return false
+        }
+        return version == expected
+    }
+
     static func isPreparedJava(versionId: String) -> Bool {
         let dir = javaVersionDir(versionId)
         let marker = dir.appendingPathComponent(".pojarush-prepared.json")

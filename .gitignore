@@ -8,6 +8,8 @@ Payload/
 
 # Rust
 PojarushIOS/PojarushCore/target/
+PojarushIOS/HorizonIOS/stub/target/
+PojarushIOS/HorizonIOS/bridge/target/
 
 # Signing material must never be committed
 *.p12

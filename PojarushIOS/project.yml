@@ -38,6 +38,9 @@ targets:
       # The IPA build script creates it before generating the project.
       - framework: Frameworks/PojarushCore.xcframework
         embed: false
+      # Built by Scripts/build-horizon.sh (real engine in CI, stub locally).
+      - framework: Frameworks/PojarushHorizon.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wanderstest3.pojarush.ios

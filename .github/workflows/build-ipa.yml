@@ -24,10 +24,16 @@ concurrency:
   group: build-ipa-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Upstream launcher repo commit whose horizon/ tree builds the iOS engine.
+  # Bump deliberately: the facts archive (horizon-facts release) must be
+  # regenerated for the same commit (see the `facts` job).
+  HORIZON_REPO_COMMIT: 7222e7f1a39582ca55f03d34bc541c9af1db85c6
+
 jobs:
   build-ipa:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +46,13 @@ jobs:
         run: |
           brew install xcodegen
           rustup target add aarch64-apple-ios
+
+      - name: Fetch Horizon sources (pinned) and winit v0.30.13
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/WandersTest3/Pojarush_Test3 "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" sparse-checkout set horizon
+          git -C "$RUNNER_TEMP/upstream" checkout "$HORIZON_REPO_COMMIT"
+          git clone --depth 1 --branch v0.30.13 https://github.com/rust-windowing/winit "$RUNNER_TEMP/winit"
 
       - name: Check whether signing secrets are configured
         env:
@@ -79,13 +92,15 @@ jobs:
         env:
           BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.wanderstest3.pojarush.ios' }}
           DEVELOPMENT_TEAM_GH: ${{ vars.APPLE_TEAM_ID }}
+          POJARUSH_HORIZON_REPO: ${{ runner.temp }}/upstream
+          POJARUSH_WINIT_DIR: ${{ runner.temp }}/winit
         run: |
           if [ "$HAS_SIGNING" = "true" ]; then
             export DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM_GH"
             export SIGNING_IDENTITY="${SIGNING_IDENTITY:-}"
             export PROVISIONING_PROFILE="${PROVISIONING_PROFILE_PATH:-}"
           fi
-          chmod +x PojarushIOS/Scripts/build-ipa.sh PojarushIOS/Scripts/build-core.sh
+          chmod +x PojarushIOS/Scripts/build-ipa.sh PojarushIOS/Scripts/build-core.sh PojarushIOS/Scripts/build-horizon.sh
           ./PojarushIOS/Scripts/build-ipa.sh
 
       - name: Upload build log on failure
@@ -119,5 +134,51 @@ jobs:
 
           - **Unsigned por padrão:** re-assine ao instalar (AltStore, SideStore, equipe pessoal gratuita no Xcode ou TrollStore). AltStore/SideStore trocam o bundle id automaticamente.
           - Sem assinatura Apple paga, o iOS pode pedir reinstalação a cada 7 dias (equipe gratuita).
-          - O IPA contém o launcher (SwiftUI) + o núcleo Rust; veja docs/PORT-MAP.md sobre os motores de jogo."
+          - O IPA contém o launcher (SwiftUI), o núcleo Rust e o motor Horizon (Rust/Metal) embutido; veja docs/PORT-MAP.md sobre o que já roda e o que ainda falta (área Java).
+          fi
+
+  # Generates horizon-facts-26.4.1.zip (computed tables for Java-free
+  # resource assembly on the device) from the same pinned Horizon sources.
+  # On tags it also publishes/updates the `horizon-facts` GitHub Release,
+  # which is where the app downloads the archive from on first prepare.
+  facts:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Horizon sources (pinned)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/WandersTest3/Pojarush_Test3 "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" sparse-checkout set horizon
+          git -C "$RUNNER_TEMP/upstream" checkout "$HORIZON_REPO_COMMIT"
+
+      - name: Generate the facts archive
+        env:
+          POJARUSH_HORIZON_REPO: ${{ runner.temp }}/upstream
+          POJARUSH_FACTS_OUT: ${{ runner.temp }}/horizon-facts-26.4.1.zip
+          POJARUSH_FACTS_WORK: ${{ runner.temp }}/facts-work
+        run: |
+          chmod +x PojarushIOS/Scripts/build-facts.sh
+          ./PojarushIOS/Scripts/build-facts.sh
+
+      - name: Upload the facts archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-facts-26.4.1
+          path: ${{ runner.temp }}/horizon-facts-26.4.1.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish/update the horizon-facts Release (tags v* only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view horizon-facts >/dev/null 2>&1; then
+            gh release upload horizon-facts "${{ runner.temp }}/horizon-facts-26.4.1.zip" --clobber
+          else
+            gh release create horizon-facts "${{ runner.temp }}/horizon-facts-26.4.1.zip" \
+              --title "Horizon facts (prepare data)" \
+              --notes "Computed tables used by Pojarush iOS to assemble Minecraft 26.4.1 resources without Java on the device (horizon-prepare). Regenerated from the pinned upstream commit on every Pojarush iOS tag."
           fi

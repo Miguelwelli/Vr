@@ -241,7 +241,139 @@ enum PrepareService {
         guard let entry = manifest.versions.first(where: { $0.id == versionId }) else {
             throw LauncherError.message("Versão \(versionId) não está no manifesto da Mojang")
         }
-        try await prepare(into: Paths.rustGameDir(versionId: versionId), manifestEntry: entry, onProgress: onProgress)
+        try await prepareRustReal(entry: entry, onProgress: onProgress)
+    }
+
+    /// The real Horizon preparation, mirroring Android's HorizonManager:
+    /// downloads the pinned Mojang files into the staging folder
+    /// (official-launcher layout), then assembles the engine's prepared
+    /// resources with horizon-prepare's Java-free `assemble` (published
+    /// facts tables + the player's own client jar/assets) and copies the
+    /// sounds. The engine refuses to start without this tree.
+    private static func prepareRustReal(entry: VersionManifest.Entry, onProgress: @escaping (Progress) -> Void) async throws {
+        guard HorizonBridge.available else {
+            throw LauncherError.message("O motor Horizon (iOS) não está embutido nesta build — sem ele não há como montar os recursos do jogo.")
+        }
+        let versionId = entry.id
+        let staging = Paths.stagingDirPath()
+        let versionDir = staging.appendingPathComponent("versions/\(versionId)", isDirectory: true)
+        let indexesDir = staging.appendingPathComponent("assets/indexes", isDirectory: true)
+        Paths.ensure(versionDir)
+        Paths.ensure(indexesDir)
+        Paths.ensure(Paths.resourcesDirPath(versionId: versionId).deletingLastPathComponent())
+        Paths.appendLog("Preparando o Minecraft \(versionId) (Horizon) em \(staging.path)")
+
+        onProgress(Progress(stage: "Lendo a versão \(versionId)…", fraction: 0.02))
+        let detail = try await MojangAPI.fetchVersionDetail(entry)
+
+        // The pinned version JSON (from the manifest entry's piston-meta
+        // package URL), kept in the staging layout the sounds step reads.
+        if let entryURL = URL(string: entry.url),
+           let (data, _) = try? await URLSession.shared.data(from: entryURL) {
+            try? data.write(to: versionDir.appendingPathComponent("\(versionId).json"))
+        }
+
+        guard let client = detail.downloads?.client else {
+            throw LauncherError.message("A versão \(versionId) não traz o cliente do jogo")
+        }
+        let jarURL = versionDir.appendingPathComponent("\(versionId).jar")
+        let jarOK = FileManager.default.fileExists(atPath: jarURL.path)
+            && (try? MojangAPI.checkSHA1(of: jarURL, expected: client.sha1)) != nil
+        if !jarOK {
+            Paths.appendLog("Baixando o cliente…")
+            _ = try await Downloader.shared.download(url: try MojangAPI.url(client.url), to: jarURL) { fraction in
+                onProgress(Progress(stage: "Baixando o cliente do jogo…", fraction: 0.02 + fraction * 0.1))
+            }
+            try MojangAPI.checkSHA1(of: jarURL, expected: client.sha1)
+        }
+
+        guard let assetIndex = detail.assetIndex else {
+            throw LauncherError.message("A versão \(versionId) não informa os assets")
+        }
+        onProgress(Progress(stage: "Lendo o índice de assets…", fraction: 0.13))
+        let indexURL = indexesDir.appendingPathComponent("\(assetIndex.id).json")
+        let indexOK = FileManager.default.fileExists(atPath: indexURL.path)
+            && (try? MojangAPI.checkSHA1(of: indexURL, expected: assetIndex.sha1)) != nil
+        if !indexOK {
+            _ = try await Downloader.shared.download(url: try MojangAPI.url(assetIndex.url), to: indexURL)
+            try MojangAPI.checkSHA1(of: indexURL, expected: assetIndex.sha1)
+        }
+        let indexData = try Data(contentsOf: indexURL)
+        let index = try JSONDecoder().decode(AssetIndexFile.self, from: indexData)
+        let hashes = Array(index.objects.values)
+        let total = max(hashes.count, 1)
+        Paths.appendLog("Baixando \(total) arquivos de assets/sons…")
+
+        for (offset, object) in hashes.enumerated() {
+            let objectDir = staging.appendingPathComponent("assets/objects/\(object.hash.prefix(2))", isDirectory: true)
+            Paths.ensure(objectDir)
+            let destination = objectDir.appendingPathComponent(object.hash)
+            let needsDownload: Bool
+            if FileManager.default.fileExists(atPath: destination.path),
+               let size = try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? Int,
+               size == object.size {
+                needsDownload = false
+            } else {
+                needsDownload = true
+            }
+            if needsDownload {
+                _ = try await Downloader.shared.download(url: MojangAPI.assetURL(hash: object.hash), to: destination)
+            }
+            if offset % 40 == 0 || offset == hashes.count - 1 {
+                let fraction = 0.15 + 0.4 * (Double(offset + 1) / Double(total))
+                onProgress(Progress(stage: "Assets \(offset + 1) de \(total)…", fraction: fraction))
+            }
+        }
+
+        // The published facts tables for this version: computed once per
+        // engine version (horizon-prepare pack-facts) and hosted on the
+        // `horizon-facts` GitHub Release. horizon-prepare verifies the
+        // archive (and the pinned client jar) internally during assemble.
+        let factsURL = Paths.factsZipPath(versionId: versionId)
+        if !FileManager.default.fileExists(atPath: factsURL.path) {
+            onProgress(Progress(stage: "Baixando os dados de preparação…", fraction: 0.57))
+            let remote = "https://github.com/Miguelwelli/Vr/releases/download/horizon-facts/horizon-facts-\(versionId).zip"
+            do {
+                _ = try await Downloader.shared.download(url: try MojangAPI.url(remote), to: factsURL)
+            } catch {
+                throw LauncherError.message("Não consegui baixar os dados de preparação do Horizon \(versionId) (\(error.localizedDescription)). Os arquivos do Minecraft foram baixados; tente de novo quando houver rede.")
+            }
+        }
+
+        onProgress(Progress(stage: "Montando os recursos do jogo…", fraction: 0.62))
+        let outputDir = Paths.resourcesDirPath(versionId: versionId)
+        let assembled = await Task.detached(priority: .userInitiated) { () -> Bool in
+            HorizonBridge.prepareAssemble(
+                factsZip: factsURL, clientJar: jarURL, assetIndex: indexURL,
+                outputDir: outputDir,
+                onLog: { line in Paths.appendLog(line) },
+                onProgress: { fraction in
+                    DispatchQueue.main.async {
+                        onProgress(Progress(stage: "Montando os recursos do jogo…",
+                                            fraction: 0.62 + min(max(fraction, 0), 1) * 0.26))
+                    }
+                })
+        }.value
+        guard assembled else {
+            throw LauncherError.message("A montagem dos recursos do Horizon falhou; veja o registro em Arquivos → logs.")
+        }
+
+        onProgress(Progress(stage: "Copiando os sons…", fraction: 0.9))
+        let soundsOK = await Task.detached(priority: .userInitiated) { () -> Bool in
+            HorizonBridge.prepareSounds(
+                root: Paths.prepareRootPath(versionId: versionId),
+                minecraftDir: staging,
+                onLog: { line in Paths.appendLog(line) })
+        }.value
+        if !soundsOK {
+            Paths.appendLog("Aviso: a etapa de sons falhou; o jogo deve abrir em silêncio.")
+        }
+
+        guard Paths.isPreparedRustReal(versionId: versionId) else {
+            throw LauncherError.message("A preparação terminou sem os recursos do jogo; veja o registro em logs.")
+        }
+        onProgress(Progress(stage: "Pronto", fraction: 1))
+        Paths.appendLog("Preparação do Horizon \(versionId) concluída")
     }
 
     static func prepareJava(versionId: String, onProgress: @escaping (Progress) -> Void) async throws {

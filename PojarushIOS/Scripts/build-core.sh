@@ -40,3 +40,7 @@ xcodebuild -create-xcframework \
 
 rm -rf "$HEADERS_DIR"
 echo "OK: $IOS_ROOT/Frameworks/PojarushCore.xcframework"
+
+# The Horizon engine framework (PojarushHorizon.xcframework): real engine
+# when POJARUSH_HORIZON_REPO/POJARUSH_WINIT_DIR are set (CI), stub otherwise.
+"$HERE/build-horizon.sh"

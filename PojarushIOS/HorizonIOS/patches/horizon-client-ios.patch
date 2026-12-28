@@ -1,0 +1,238 @@
+diff --git a/horizon/crates/horizon-client-render/Cargo.toml b/horizon/crates/horizon-client-render/Cargo.toml
+index d7a49cc8..ef5ed550 100644
+--- a/horizon/crates/horizon-client-render/Cargo.toml
++++ b/horizon/crates/horizon-client-render/Cargo.toml
+@@ -79,7 +79,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "time
+ [target.'cfg(windows)'.dependencies]
+ wgpu = { version = "31.0.1", default-features = false, features = ["dx12"] }
+ 
+-[target.'cfg(not(target_os = "macos"))'.dependencies]
++[target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
+ wgpu = { version = "31.0.1", default-features = false, features = ["gles"] }
+ 
+ [features]
+diff --git a/horizon/crates/horizon-client/Cargo.toml b/horizon/crates/horizon-client/Cargo.toml
+index 031bb26b..5cc81247 100644
+--- a/horizon/crates/horizon-client/Cargo.toml
++++ b/horizon/crates/horizon-client/Cargo.toml
+@@ -130,7 +130,7 @@ winit = { version = "0.30.13", features = ["android-game-activity"] }
+ android-activity = { version = "0.6.1", features = ["game-activity"] }
+ jni = "0.21"
+ 
+-[target.'cfg(not(target_os = "macos"))'.dependencies]
++[target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
+ # OpenGL (WGL on Windows, EGL on Linux), the last fallback, for GPUs with no Vulkan or
+ # DirectX 12 driver (`graphicsApi`, graphics.rs).
+ wgpu = { version = "31.0.1", default-features = false, features = ["gles"] }
+diff --git a/horizon/crates/horizon-client/src/android.rs b/horizon/crates/horizon-client/src/android.rs
+index 82dad36b..e0159d3c 100644
+--- a/horizon/crates/horizon-client/src/android.rs
++++ b/horizon/crates/horizon-client/src/android.rs
+@@ -5,6 +5,7 @@
+ //! agent-control command lines (docs/horizon-ctl-commands.md) and look deltas, run on the game
+ //! thread once per frame (`game/android_bridge.rs`).
+ 
++#[cfg(target_os = "android")]
+ use android_activity::AndroidApp;
+ use std::{
+     collections::VecDeque,
+@@ -14,6 +15,7 @@ use std::{
+     },
+ };
+ 
++#[cfg(target_os = "android")]
+ pub static APP: OnceLock<AndroidApp> = OnceLock::new();
+ pub static INPUT: Mutex<VecDeque<Input>> = Mutex::new(VecDeque::new());
+ pub static CAPTURED: AtomicBool = AtomicBool::new(false);
+@@ -49,12 +51,19 @@ pub fn in_background() -> bool {
+ 
+ /// Whether Android has taken the game's window away, or is about to: a window whose screen is gone
+ /// has no size.
++#[cfg(target_os = "android")]
+ pub fn window_gone() -> bool {
+     APP.get()
+         .and_then(AndroidApp::native_window)
+         .is_none_or(|window| window.width() <= 0)
+ }
+ 
++/// iOS: winit owns the window for the whole session; it is never taken away.
++#[cfg(target_os = "ios")]
++pub fn window_gone() -> bool {
++    false
++}
++
+ pub fn ready() -> bool {
+     READY.load(Ordering::Relaxed)
+ }
+@@ -197,6 +206,7 @@ pub fn set_scale(x: f64, y: f64) {
+ }
+ 
+ /// The activity android-activity handed to `android_main`.
++#[cfg(target_os = "android")]
+ pub fn app() -> AndroidApp {
+     APP.get().expect("android_main sets the app first").clone()
+ }
+diff --git a/horizon/crates/horizon-client/src/entry.rs b/horizon/crates/horizon-client/src/entry.rs
+index be9d09f8..c4a6c85f 100644
+--- a/horizon/crates/horizon-client/src/entry.rs
++++ b/horizon/crates/horizon-client/src/entry.rs
+@@ -28,9 +28,9 @@ pub fn prepare() -> Startup {
+     let result: crate::Result<_> = (|| {
+         let mut command = std::process::Command::new(std::env::current_exe()?);
+         // Pojarush: Android has no command line; the launcher passes it in `HORIZON_ANDROID_ARGS`.
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         command.args(crate::android::args());
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         command.args(std::env::args_os().skip(1));
+         let launch = LaunchArguments::for_command(&command)?;
+         let options = game::Options::validate(launch.clone())?;
+@@ -38,7 +38,7 @@ pub fn prepare() -> Startup {
+     })();
+     let (launch, options) = result.unwrap_or_else(|error| {
+         eprintln!("Horizon: {error}");
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         crate::android::refused(&error.to_string());
+         exit_process(game::exit_code::USAGE);
+     });
+@@ -597,15 +597,15 @@ pub fn refuse_start(reason: &str) -> ! {
+     eprintln!("Horizon: {reason}");
+     log::error!("The game was not started: {reason}");
+     logging::flush();
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_os = "ios"))]
+     crate::android::refused(reason);
+     exit_process(game::exit_code::ERROR)
+ }
+ 
+ /// Pojarush: leaves the process with `code`; on Android through the launcher's exit file.
+ fn exit_process(code: i32) -> ! {
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_os = "ios"))]
+     crate::android::finished(code);
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+     std::process::exit(code)
+ }
+diff --git a/horizon/crates/horizon-client/src/game/interface/pointer_capture.rs b/horizon/crates/horizon-client/src/game/interface/pointer_capture.rs
+index da23db39..3a889e5b 100644
+--- a/horizon/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/horizon/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -143,7 +143,7 @@ impl Game<'_> {
+     }
+ 
+     /// The app may stop receiving events immediately after suspension.
+-    #[cfg(any(target_os = "android", test))]
++    #[cfg(any(target_os = "android", target_os = "ios", test))]
+     pub(super) fn pause_for_android_suspend(&mut self) {
+         if self.title.is_none()
+             && self.has_singleplayer_server()
+diff --git a/horizon/crates/horizon-client/src/game/pojarush/android_bridge.rs b/horizon/crates/horizon-client/src/game/pojarush/android_bridge.rs
+index 83a3005d..cd71c8c2 100644
+--- a/horizon/crates/horizon-client/src/game/pojarush/android_bridge.rs
++++ b/horizon/crates/horizon-client/src/game/pojarush/android_bridge.rs
+@@ -1,4 +1,4 @@
+-// game-module-cfg: target_os = "android"
++// game-module-cfg: any(target_os = "android", target_os = "ios")
+ //! Android input: the overlay's command lines and look deltas (android.rs), and touches on
+ //! the game surface as a mouse while no world holds the pointer (menus, inventories).
+ use super::{Game, Screen};
+diff --git a/horizon/crates/horizon-client/src/game/pojarush/own.rs b/horizon/crates/horizon-client/src/game/pojarush/own.rs
+index 71ab33ac..846c5587 100644
+--- a/horizon/crates/horizon-client/src/game/pojarush/own.rs
++++ b/horizon/crates/horizon-client/src/game/pojarush/own.rs
+@@ -124,7 +124,7 @@ impl Game<'_> {
+                 title.mod_icon = icon;
+             }
+         }
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         {
+             crate::android::set_hud_drag_areas(self.hud_areas());
+             for (area, dx, dy, done) in crate::android::take_hud_drag_moves() {
+diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
+index 674e09d5..d3f833bb 100644
+--- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -194,7 +194,7 @@ impl Loading {
+     pub(super) fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+         if self.window.is_some() {
+             // Android gives the window's surface back when the activity returns.
+-            #[cfg(target_os = "android")]
++            #[cfg(any(target_os = "android", target_os = "ios"))]
+             if let Some(renderer) = &mut self.renderer
+                 && let Err(e) = renderer.resume_surface()
+             {
+@@ -297,7 +297,7 @@ impl Loading {
+             Err(e) => {
+                 // Android took the window while the graphics device opened: the next one
+                 // (`resumed`) starts over.
+-                #[cfg(target_os = "android")]
++                #[cfg(any(target_os = "android", target_os = "ios"))]
+                 if crate::android::window_gone() {
+                     log::info!("Horizon: the window went away while the renderer started: {e}");
+                     return;
+@@ -479,7 +479,7 @@ impl Loading {
+         }
+         // Android's activity went behind another app: what the loader delivers waits, as it
+         // would build renderers for a window that isn't there.
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         if self.off_screen() {
+             if let Some(renderer) = &mut self.renderer {
+                 renderer.retry_surface();
+@@ -729,7 +729,7 @@ impl ApplicationHandler for App {
+             App::Ready(game) => game.resumed(event_loop),
+         }
+     }
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_os = "ios"))]
+     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+         match self {
+             App::Loading(loading) => {
+diff --git a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs b/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
+index 08280379..88e00a3c 100644
+--- a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
++++ b/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
+@@ -707,7 +707,7 @@ impl ApplicationHandler for Game<'_> {
+ 
+     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+         // Android: touches on the game surface are the touch overlay's or a mouse (android_bridge.rs).
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         if let WindowEvent::Touch(touch) = event {
+             if self.window.as_ref().is_some_and(|w| w.id() == id) {
+                 self.android_touch(event_loop, id, touch);
+@@ -815,7 +815,7 @@ impl ApplicationHandler for Game<'_> {
+     }
+     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+         // Android: the launcher's overlay commands and look deltas (android_bridge.rs).
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         self.android_frame(event_loop);
+         self.idle(event_loop);
+         // Behind another app nothing is drawn: a tick's time between turns keeps a server
+@@ -829,7 +829,7 @@ impl ApplicationHandler for Game<'_> {
+         }
+     }
+     /// Android takes the window's surface away while the activity is in the background.
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_os = "ios"))]
+     fn suspended(&mut self, _: &ActiveEventLoop) {
+         self.pause_for_android_suspend();
+         if let Some(renderer) = &mut self.renderer {
+diff --git a/horizon/crates/horizon-client/src/lib.rs b/horizon/crates/horizon-client/src/lib.rs
+index 06852563..3ae59730 100644
+--- a/horizon/crates/horizon-client/src/lib.rs
++++ b/horizon/crates/horizon-client/src/lib.rs
+@@ -17,7 +17,7 @@ pub mod entry;
+ static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
+ pub mod game;
+ /// Pojarush: the Android launcher's bridge state (`crates/horizon-android` holds its natives).
+-#[cfg(target_os = "android")]
++#[cfg(any(target_os = "android", target_os = "ios"))]
+ pub mod android;
+ /// The deterministic commands microbenchmark harness, for its example only:
+ /// not part of the shipped game or the mod surface.

@@ -23,7 +23,7 @@ struct PlayView: View {
     private var area: GameArea { settingsStore.settings.area }
     private var isPrepared: Bool {
         area == .rust
-            ? Paths.isPreparedRust(versionId: settingsStore.settings.rustVersionId)
+            ? Paths.isPreparedRustReal(versionId: settingsStore.settings.rustVersionId)
             : Paths.isPreparedJava(versionId: settingsStore.settings.javaVersionId)
     }
 
@@ -68,7 +68,7 @@ struct PlayView: View {
                          : "Minecraft Java (original) · \(settingsStore.settings.javaVersionId)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(isPrepared ? (engineReady ? "Preparado neste aparelho." : "Arquivos prontos — motor iOS ainda não embutido") : "Ainda falta baixar/preparar o jogo.")
+                    Text(isPrepared ? (engineReady ? (settingsStore.settings.area == .rust && settingsStore.settings.rustVersionId != "26.4.1" ? "Preparado — o motor iOS cobre a 26.4.1." : "Preparado neste aparelho.") : "Arquivos prontos — motor iOS ainda não embutido") : "Ainda falta baixar/preparar o jogo.")
                         .font(.caption)
                         .foregroundStyle(isPrepared ? Color.green : Color.orange)
                 }

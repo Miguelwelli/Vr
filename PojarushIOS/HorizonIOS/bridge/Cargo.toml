@@ -1,0 +1,41 @@
+# Pojarush iOS: the Horizon engine as a static library for the SwiftUI app.
+#
+# This crate is the iOS twin of upstream `crates/horizon-android`: same game
+# entry (`horizon_game::run_main(|| horizon_game::main())`), same launcher
+# bridge state (`horizon_client::android`), but a plain C ABI instead of JNI
+# and no android-activity (winit owns the iOS window; see patches/).
+#
+# The path dependencies assume the CI layout produced by
+# Scripts/build-horizon.sh:
+#   <work>/horizon-ios-bridge/   (this crate)
+#   <work>/upstream/horizon/     (sparse clone of WandersTest3/Pojarush_Test3)
+#   <work>/winit/                (winit v0.30.13 + embed patch)
+[package]
+name = "horizon-ios-bridge"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Proprietary-WandersTest3"
+description = "Horizon engine C ABI for the Pojarush_Test3 iOS launcher"
+
+[lib]
+name = "horizon_ios_bridge"
+crate-type = ["staticlib"]
+
+[dependencies]
+# Mirrors crates/horizon-android (minus JNI/android-activity): audio and
+# Play-with-Friends on; controllers/horizon-extras and the code-mod runtime
+# (`mods`, wasmtime JIT — iOS forbids JIT without entitlement) off in v1.
+horizon-game = { path = "../upstream/horizon/crates/horizon-game", default-features = false, features = ["audio", "friends"] }
+horizon-client = { path = "../upstream/horizon/crates/horizon-client", default-features = false }
+horizon-prepare = { path = "../upstream/horizon/crates/horizon-prepare", default-features = false }
+horizon-friends = { path = "../upstream/horizon/crates/horizon-friends", features = ["game"] }
+horizon-platform = { path = "../upstream/horizon/crates/horizon-platform" }
+horizon-threads = { path = "../upstream/horizon/crates/horizon-threads" }
+log = "0.4"
+
+[patch.crates-io]
+winit = { path = "../winit" }
+
+[profile.release]
+# The IPA is sideloaded; symbol size is not worth link time here.
+debug = false

@@ -1,0 +1,115 @@
+diff --git a/src/platform_impl/ios/event_loop.rs b/src/platform_impl/ios/event_loop.rs
+index a093b7b..bc1ac21 100644
+--- a/src/platform_impl/ios/event_loop.rs
++++ b/src/platform_impl/ios/event_loop.rs
+@@ -159,8 +159,13 @@ impl<T: 'static> EventLoop<T> {
+     pub(crate) fn new(
+         _: &PlatformSpecificEventLoopAttributes,
+     ) -> Result<EventLoop<T>, EventLoopError> {
++        // Pojarush iOS embed patch: the host app (SwiftUI) owns the main thread
++        // and its run loop, while the game creates its loop from a worker
++        // thread. The marker is only a capability token for the global
++        // AppState, and every handler callback still runs on the main thread
++        // (NSNotificationCenter / CFRunLoop observers), so this is sound here.
+         let mtm = MainThreadMarker::new()
+-            .expect("On iOS, `EventLoop` must be created on the main thread");
++            .unwrap_or_else(|| unsafe { MainThreadMarker::new_unchecked() });
+ 
+         static mut SINGLETON_INIT: bool = false;
+         unsafe {
+@@ -276,12 +281,6 @@ impl<T: 'static> EventLoop<T> {
+     {
+         let application: Option<Retained<UIApplication>> =
+             unsafe { msg_send_id![UIApplication::class(), sharedApplication] };
+-        assert!(
+-            application.is_none(),
+-            "\
+-                `EventLoop` cannot be `run` after a call to `UIApplicationMain` on iOS\nNote: \
+-             `EventLoop::run_app` calls `UIApplicationMain` on iOS",
+-        );
+ 
+         let handler = map_user_event(handler, self.receiver);
+ 
+@@ -294,6 +293,36 @@ impl<T: 'static> EventLoop<T> {
+ 
+         let handler = EventLoopHandler { handler, event_loop: self.window_target };
+ 
++        if application.is_some() {
++            // Pojarush iOS embed patch: `UIApplicationMain` already ran (the
++            // SwiftUI launcher owns the process), so there is no second main
++            // to call. Register the handler in the same global state on the
++            // main thread, replay the launch/active transitions it missed
++            // (their notifications fired long ago), leak the loop so its
++            // run-loop observers stay registered, and park this worker
++            // thread forever: `run` never returns on any platform, and the
++            // borrowed handler on this stack frame must stay alive.
++            let mtm = self.mtm;
++            let handler_ptr = Box::into_raw(Box::new(handler)) as usize;
++            run_on_main(move || {
++                // SAFETY: `performSelectorOnMainThread:waitUntilDone:` gives a
++                // happens-before edge from the boxing above; the box is only
++                // ever taken here, exactly once.
++                let handler = unsafe { Box::from_raw(handler_ptr as *mut EventLoopHandler) };
++                app_state::will_launch(mtm, *handler);
++                app_state::did_finish_launching(mtm);
++                app_state::handle_nonuser_event(
++                    mtm,
++                    EventWrapper::StaticEvent(Event::Resumed),
++                );
++            });
++            // No cleanup needed for `self`: this stack frame (with the
++            // observer registrations) lives as long as the parked thread.
++            loop {
++                std::thread::park();
++            }
++        }
++
+         app_state::will_launch(self.mtm, handler);
+ 
+         extern "C" {
+@@ -492,3 +521,45 @@ fn setup_control_flow_observers() {
+         CFRunLoopAddObserver(main_loop, end_observer, kCFRunLoopDefaultMode);
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// Pojarush iOS embed patch: synchronous hop to the main thread.
++//
++// Used once per game session, from `EventLoop::run`'s embed path above. The
++// closure crosses threads through a static slot; `waitUntilDone: true` is
++// the synchronization point, so no other lock guards the transfer.
++// ---------------------------------------------------------------------------
++
++static MAIN_HOP_CLOSURE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
++    std::sync::Mutex::new(None);
++
++objc2::declare_class!(
++    struct PojarushMainHop;
++
++    unsafe impl ClassType for PojarushMainHop {
++        type Super = NSObject;
++        type Mutability = objc2::mutability::InteriorMutable;
++        const NAME: &'static str = "PojarushMainHop";
++    }
++
++    impl DeclaredClass for PojarushMainHop {}
++
++    impl PojarushMainHop {
++        #[method(pojarushRunHop)]
++        fn pojarush_run_hop(&self) {
++            let closure = MAIN_HOP_CLOSURE.lock().unwrap().take();
++            if let Some(closure) = closure {
++                closure();
++            }
++        }
++    }
++);
++
++fn run_on_main(closure: impl FnOnce() + Send + 'static) {
++    *MAIN_HOP_CLOSURE.lock().unwrap() = Some(Box::new(closure));
++    let hop: Retained<PojarushMainHop> =
++        unsafe { msg_send_id![PojarushMainHop::class(), new] };
++    let _: () = unsafe {
++        objc2::msg_send![&*hop, performSelectorOnMainThread: objc2::sel!(pojarushRunHop), withObject: ptr::null::<NSObject>(), waitUntilDone: true]
++    };
++}
