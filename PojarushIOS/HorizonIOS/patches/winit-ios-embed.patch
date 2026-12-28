@@ -1,5 +1,5 @@
 diff --git a/src/platform_impl/ios/event_loop.rs b/src/platform_impl/ios/event_loop.rs
-index a093b7b..bc1ac21 100644
+index a093b7b..13f2c40 100644
 --- a/src/platform_impl/ios/event_loop.rs
 +++ b/src/platform_impl/ios/event_loop.rs
 @@ -159,8 +159,13 @@ impl<T: 'static> EventLoop<T> {
@@ -43,9 +43,9 @@ index a093b7b..bc1ac21 100644
 +            // run-loop observers stay registered, and park this worker
 +            // thread forever: `run` never returns on any platform, and the
 +            // borrowed handler on this stack frame must stay alive.
-+            let mtm = self.mtm;
 +            let handler_ptr = Box::into_raw(Box::new(handler)) as usize;
 +            run_on_main(move || {
++                let mtm = MainThreadMarker::new().unwrap();
 +                // SAFETY: `performSelectorOnMainThread:waitUntilDone:` gives a
 +                // happens-before edge from the boxing above; the box is only
 +                // ever taken here, exactly once.
