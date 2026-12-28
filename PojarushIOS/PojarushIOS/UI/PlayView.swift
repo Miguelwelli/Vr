@@ -4,6 +4,7 @@ import SwiftUI
 // preparation download (with progress), version pickers per area and a
 // tail of the log.
 struct PlayView: View {
+    var onAddAccount: (() -> Void)? = nil
     @EnvironmentObject var accounts: AccountStore
     @EnvironmentObject var settingsStore: SettingsStore
 
@@ -92,8 +93,12 @@ struct PlayView: View {
             .disabled(preparing)
 
             if accounts.active == nil {
-                Text("Escolha um nome de jogador ou entre com Microsoft para jogar — botão Conta, no topo.")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Escolha um nome de jogador ou entre com Microsoft para jogar.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Adicionar conta") { onAddAccount?() }
+                        .buttonStyle(.borderedProminent)
+                }
             }
 
             if !isPrepared {

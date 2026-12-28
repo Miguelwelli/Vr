@@ -260,6 +260,10 @@ struct PackDetailView: View {
     @State private var errorText: String?
     @State private var loading = true
     @State private var loader = "fabric"
+    // In-app download state (shown on this sheet, never behind it).
+    @State private var busyFilename: String?
+    @State private var busyFraction: Double = 0
+    @State private var doneFilename: String?
 
     private var area: GameArea { settingsStore.settings.area }
     private var gameVersion: String {
@@ -305,6 +309,33 @@ struct PackDetailView: View {
                             versionRow(version)
                         }
                     }
+                    if let doneFilename {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                                .font(.system(size: 22))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Baixado dentro do app").font(.subheadline.weight(.bold))
+                                Text("\(doneFilename) — já está em “Instalados aqui” na página Pacotes.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    if let busyFilename {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                ProgressView(value: busyFraction)
+                                Text("\(Int(busyFraction * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            Text("Baixando \(busyFilename) aqui dentro do app…")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
                     if let errorText {
                         Text(errorText).foregroundStyle(.red).font(.subheadline)
                     }
@@ -333,11 +364,25 @@ struct PackDetailView: View {
             }
             Spacer()
             if let file {
-                Button("Baixar") {
-                    Task { await download(file) }
+                if busyFilename == file.filename {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                        Text("\(Int(busyFraction * 100))%")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                    }
+                } else if doneFilename == file.filename {
+                    Label("Baixado", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.green)
+                } else {
+                    Button("Baixar") {
+                        Task { await download(file) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .font(.caption.weight(.bold))
+                    .disabled(busyFilename != nil)
                 }
-                .buttonStyle(.borderedProminent)
-                .font(.caption.weight(.bold))
             }
         }
         .padding(10)
