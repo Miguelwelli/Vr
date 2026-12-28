@@ -1,8 +1,8 @@
 diff --git a/horizon/crates/horizon-client-input/Cargo.toml b/horizon/crates/horizon-client-input/Cargo.toml
-index 57615d92..be824f7f 100644
+index 57615d92..6add8965 100644
 --- a/horizon/crates/horizon-client-input/Cargo.toml
 +++ b/horizon/crates/horizon-client-input/Cargo.toml
-@@ -11,7 +11,7 @@ horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
+@@ -11,10 +11,10 @@ horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
  horizon-client-core = { path = "../horizon-client-core" }
  horizon-hooks = { path = "../horizon-hooks" }
  horizon-threads = { path = "../horizon-threads" }
@@ -10,7 +10,75 @@ index 57615d92..be824f7f 100644
 +winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
  log = "0.4"
  png = "0.18"
- [target.'cfg(not(target_os = "android"))'.dependencies]
+-[target.'cfg(not(target_os = "android"))'.dependencies]
++[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+ arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
+ 
+ [dev-dependencies]
+diff --git a/horizon/crates/horizon-client-input/src/clipboard.rs b/horizon/crates/horizon-client-input/src/clipboard.rs
+index 5baef496..71e4783b 100644
+--- a/horizon/crates/horizon-client-input/src/clipboard.rs
++++ b/horizon/crates/horizon-client-input/src/clipboard.rs
+@@ -4,7 +4,7 @@
+ //! `ChatFormatting.stripFormatting`.
+ 
+ use std::cell::RefCell;
+-#[cfg(not(target_os = "android"))]
++#[cfg(not(any(target_os = "android", target_os = "ios")))]
+ use std::cell::RefMut;
+ use winit::keyboard::{Key, KeyCode, PhysicalKey};
+ 
+@@ -122,8 +122,9 @@ pub trait Clipboard {
+     fn set(&mut self, text: &str);
+ }
+ 
+-/// Android has no clipboard arboard can reach: text copied in the game is pasted in the game.
+-#[cfg(target_os = "android")]
++/// Android (and iOS in the Pojarush port) has no clipboard arboard can reach:
++/// text copied in the game is pasted in the game.
++#[cfg(any(target_os = "android", target_os = "ios"))]
+ mod arboard {
+     pub enum Error {
+         ContentNotAvailable,
+@@ -151,7 +152,7 @@ mod arboard {
+ /// It reads and writes through `&self`, as a mod's `ClientHost` reaches it.
+ #[derive(Default)]
+ pub struct SystemClipboard {
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+     system: RefCell<Option<arboard::Clipboard>>,
+     /// The text Horizon last copied (`horizon-ctl status`).
+     copied: RefCell<Option<String>>,
+@@ -163,7 +164,7 @@ impl SystemClipboard {
+         self.copied.borrow().clone()
+     }
+     /// The system clipboard, connected on first use.
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+     fn system(&self) -> RefMut<'_, Option<arboard::Clipboard>> {
+         let mut system = self.system.borrow_mut();
+         if system.is_none() {
+@@ -173,9 +174,9 @@ impl SystemClipboard {
+     }
+     /// `KeyboardHandler.getClipboard`: empty when there is no text.
+     pub fn text(&self) -> String {
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         return self.copied().unwrap_or_default();
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         {
+             let mut system = self.system();
+             let Some(board) = system.as_mut() else {
+@@ -198,7 +199,7 @@ impl SystemClipboard {
+             return;
+         }
+         *self.copied.borrow_mut() = Some(text.to_owned());
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         {
+             let mut system = self.system();
+             if let Some(board) = system.as_mut()
 diff --git a/horizon/crates/horizon-client-lib/Cargo.toml b/horizon/crates/horizon-client-lib/Cargo.toml
 index 5fb16b98..bddd4284 100644
 --- a/horizon/crates/horizon-client-lib/Cargo.toml
