@@ -126,6 +126,7 @@ final class AccountStore: ObservableObject {
 
     // MARK: - Ely.by
 
+    @MainActor
     func elyLogin(username: String, password: String) async throws -> Profile {
         busyMessage = "Entrando na Ely.by…"
         defer { busyMessage = nil }
@@ -164,6 +165,7 @@ final class AccountStore: ObservableObject {
         let interval: Int
     }
 
+    @MainActor
     func microsoftDeviceCode() async throws -> DeviceCodeResponse {
         busyMessage = "Pedindo código à Microsoft…"
         defer { busyMessage = nil }
@@ -185,6 +187,7 @@ final class AccountStore: ObservableObject {
         )
     }
 
+    @MainActor
     func microsoftPoll(_ code: DeviceCodeResponse, onCodeShown: @escaping () -> Void) async throws -> Profile {
         onCodeShown()
         let deadline = Date().addingTimeInterval(Double(max(code.expiresIn, 60)))
@@ -218,6 +221,7 @@ final class AccountStore: ObservableObject {
         throw LauncherError.message("Tempo esgotado esperando o login da Microsoft")
     }
 
+    @MainActor
     private func minecraftLogin(msaToken: String, refreshToken: String) async throws -> Profile {
         busyMessage = "Entrando no Minecraft…"
         defer { busyMessage = nil }
@@ -289,6 +293,7 @@ final class AccountStore: ObservableObject {
     }
 
     // Refreshes a Microsoft profile's access token when it is about to expire.
+    @MainActor
     func refreshed(_ profile: Profile) async -> Profile {
         guard profile.microsoft, profile.isExpired, !profile.refreshToken.isEmpty else { return profile }
         do {

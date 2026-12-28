@@ -174,6 +174,7 @@ struct AccountsView: View {
         }
     }
 
+    @MainActor
     private func startMicrosoft() async {
         errorText = nil
         do {
@@ -190,6 +191,7 @@ struct AccountsView: View {
         }
     }
 
+    @MainActor
     private func startEly() async {
         errorText = nil
         do {

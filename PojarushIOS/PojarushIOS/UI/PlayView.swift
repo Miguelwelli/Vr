@@ -13,7 +13,10 @@ struct PlayView: View {
     @State private var prepareStage = ""
     @State private var prepareFraction: Double = 0
     @State private var statusText: String?
-    @State private var logText = Paths.logTail()
+    @State private var logText = ""
+    @State private var statGame = "—"
+    @State private var statPacks = "—"
+    @State private var statLogs = "—"
     @State private var manifestVersions: [VersionManifest.Entry] = []
     @State private var manifestError: String?
 
@@ -46,7 +49,7 @@ struct PlayView: View {
         .fullScreenCover(isPresented: $playing) {
             GameView()
         }
-        .onAppear { refreshLog(); Task { await loadManifest() } }
+        .onAppear { Task { await refreshLog() }; Task { await refreshStats() }; Task { await loadManifest() } }
     }
 
     private var heroCard: some View {
@@ -170,19 +173,14 @@ struct PlayView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Gerenciar").cardTitle("Gerenciar")
             HStack(spacing: 18) {
-                stat(label: "Pasta do jogo", value: Format.megabytes(Paths.folderSize(area == .rust ? Paths.rustGameDir(versionId: settingsStore.settings.rustVersionId) : Paths.javaVersionDir(settingsStore.settings.javaVersionId))))
-                stat(label: "Pacotes", value: "\(packCount)")
-                stat(label: "Logs", value: Format.megabytes(Paths.folderSize(Paths.logsDir)))
+                stat(label: "Pasta do jogo", value: statGame)
+                stat(label: "Pacotes", value: statPacks)
+                stat(label: "Logs", value: statLogs)
             }
             Text("Arquivos em Files → Pojarush_Test3 (mesma organização do Android: horizon/game, java/versions, controls, logs).")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .pojarushCard()
-    }
-
-    private var packCount: Int {
-        let dir = area == .rust ? Paths.rustResourcePacksDir : Paths.javaResourcePacksDir(settingsStore.settings.javaVersionId)
-        return (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) ?? 0
     }
 
     private func stat(label: String, value: String) -> some View {
@@ -197,9 +195,9 @@ struct PlayView: View {
             HStack {
                 Text("Log").cardTitle("Log")
                 Spacer()
-                Button("Atualizar") { refreshLog() }
+                Button("Atualizar") { Task { await refreshLog(); await refreshStats() } }
                     .font(.caption.weight(.semibold))
-                ShareLink(item: URL(string: "data:text/plain;base64," + (Paths.logTail(lines: 400).data(using: .utf8)?.base64EncodedString() ?? "")) ?? Paths.logFile) {
+                ShareLink(item: Paths.logFile) {
                     Label("Compartilhar logs", systemImage: "square.and.arrow.up")
                         .font(.caption.weight(.semibold))
                 }
@@ -217,6 +215,7 @@ struct PlayView: View {
 
     // MARK: - Actions
 
+    @MainActor
     private func playTapped() async {
         guard let profile = accounts.active else {
             statusText = "Adicione uma conta primeiro."
@@ -233,6 +232,7 @@ struct PlayView: View {
         playing = true
     }
 
+    @MainActor
     private func prepareTapped() async {
         preparing = true
         statusText = nil
@@ -254,9 +254,11 @@ struct PlayView: View {
             Paths.appendLog("Falha ao preparar: \(error.localizedDescription)")
         }
         preparing = false
-        refreshLog()
+        await refreshLog()
+        await refreshStats()
     }
 
+    @MainActor
     private func loadManifest() async {
         do {
             let manifest = try await MojangAPI.fetchManifest()
@@ -266,7 +268,24 @@ struct PlayView: View {
         }
     }
 
-    private func refreshLog() {
-        logText = Paths.logTail()
+    @MainActor
+    private func refreshLog() async {
+        let text = await Task.detached(priority: .utility) { Paths.logTail() }.value
+        logText = text
+    }
+
+    @MainActor
+    private func refreshStats() async {
+        let gameDir = area == .rust ? Paths.rustGameDir(versionId: settingsStore.settings.rustVersionId) : Paths.javaVersionDir(settingsStore.settings.javaVersionId)
+        let packsDir = area == .rust ? Paths.rustResourcePacksDir : Paths.javaResourcePacksDir(settingsStore.settings.javaVersionId)
+        let logsDir = Paths.logsDir
+        let result = await Task.detached(priority: .utility) {
+            (Paths.folderSize(gameDir),
+             (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path).count) ?? 0,
+             Paths.folderSize(logsDir))
+        }.value
+        statGame = Format.megabytes(result.0)
+        statPacks = "\(result.1)"
+        statLogs = Format.megabytes(result.2)
     }
 }

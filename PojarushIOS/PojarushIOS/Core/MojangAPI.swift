@@ -18,6 +18,7 @@ final class Downloader: NSObject, URLSessionDownloadDelegate {
         session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }
 
+    @MainActor
     func download(url: URL, to destination: URL, progress: ((Double) -> Void)? = nil) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             let task = session.downloadTask(with: url)

@@ -16,7 +16,7 @@ struct PacksView: View {
     @State private var selectedHit: ModrinthHit?
     @State private var importing = false
     @State private var busyFile: String?
-    @State private var refreshToken = UUID()
+    @State private var installed: [URL] = []
 
     enum PackKind: String, CaseIterable {
         case resource = "Recursos"
@@ -57,13 +57,13 @@ struct PacksView: View {
             }, onFinished: { message in
                 busyFile = nil
                 errorText = message
-                refreshToken = UUID()
+                refreshInstalled()
             })
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, UTType(filenameExtension: "jar") ?? .data, UTType(filenameExtension: "mrpack") ?? .data, UTType(filenameExtension: "hmod") ?? .data]) { result in
             handleImport(result)
         }
-        .onAppear { search() }
+        .onAppear { refreshInstalled(); search() }
     }
 
     private var catalogCard: some View {
@@ -157,9 +157,9 @@ struct PacksView: View {
             HStack {
                 Text("Instalados aqui").cardTitle("Instalados aqui")
                 Spacer()
-                Button("Atualizar") { refreshToken = UUID() }.font(.caption.weight(.semibold))
+                Button("Atualizar") { refreshInstalled() }.font(.caption.weight(.semibold))
             }
-            let files = installedFiles()
+            let files = installed
             if files.isEmpty {
                 Text("Nada instalado neste tipo ainda. Busque acima ou importe um arquivo.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -174,10 +174,9 @@ struct PacksView: View {
                         Spacer()
                         Button(role: .destructive) {
                             try? FileManager.default.removeItem(at: file)
-                            refreshToken = UUID()
+                            refreshInstalled()
                         } label: { Image(systemName: "trash") }
                     }
-                    .id(file.path + refreshToken.uuidString)
                 }
             }
         }
@@ -204,12 +203,17 @@ struct PacksView: View {
         }
     }
 
+    private func refreshInstalled() {
+        installed = installedFiles()
+    }
+
     private func installedFiles() -> [URL] {
         let dir = targetDir()
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         return files.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    @MainActor
     private func search() {
         searching = true
         errorText = nil
@@ -238,7 +242,7 @@ struct PacksView: View {
                 }
                 try FileManager.default.copyItem(at: source, to: destination)
                 errorText = nil
-                refreshToken = UUID()
+                refreshInstalled()
             } catch {
                 errorText = "Não foi possível importar: \(error.localizedDescription)"
             }
@@ -389,6 +393,7 @@ struct PackDetailView: View {
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    @MainActor
     private func load() async {
         loading = true
         errorText = nil
@@ -406,6 +411,7 @@ struct PackDetailView: View {
         loading = false
     }
 
+    @MainActor
     private func download(_ file: ModrinthFile) async {
         // Everything happens inside the app: the file goes straight from
         // Modrinth (URLSession) into the launcher's own folder, with the

@@ -115,6 +115,7 @@ struct InterfaceView: View {
         }
     }
 
+    @MainActor
     private func loadPicked(_ item: PhotosPickerItem?) async {
         guard let item, let data = try? await item.loadTransferable(type: Data.self),
               let image = UIImage(data: data) else { return }
@@ -133,6 +134,9 @@ struct OthersView: View {
     @EnvironmentObject var settingsStore: SettingsStore
     @State private var showingLicenses = false
     @State private var showingLogs = false
+    @State private var sizes: [String: Int64] = [:]
+    @State private var logsText = ""
+    @State private var reportTail = ""
 
     var body: some View {
         ScrollView {
@@ -147,10 +151,11 @@ struct OthersView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .sheet(isPresented: $showingLicenses) { LicensesView() }
+        .onAppear { Task { await loadSizes() } }
         .sheet(isPresented: $showingLogs) {
             NavigationStack {
                 ScrollView {
-                    Text(Paths.logTail(lines: 400))
+                    Text(logsText)
                         .font(.system(size: 11, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -185,12 +190,30 @@ struct OthersView: View {
         .pojarushCard()
     }
 
+    @MainActor
+    private func loadSizes() async {
+        let folders: [(String, URL)] = [
+            ("Pojarush_Test3/horizon/game", Paths.rustGameDir(versionId: "26.4.1")),
+            ("Pojarush_Test3/horizon/game-26.3", Paths.rustGameDir(versionId: "26.3")),
+            ("Pojarush_Test3/java/versions", Paths.sub("java", "versions")),
+            ("Pojarush_Test3/controls", Paths.controlsDir),
+            ("Pojarush_Test3/music", Paths.musicDir),
+            ("Pojarush_Test3/logs", Paths.logsDir),
+        ]
+        let computed = await Task.detached(priority: .utility) {
+            (folders.map { ($0.0, Paths.folderSize($0.1)) }, Paths.logTail(lines: 400), Paths.logTail(lines: 60))
+        }.value
+        sizes = Dictionary(uniqueKeysWithValues: computed.0)
+        logsText = computed.1
+        reportTail = computed.2
+    }
+
     private func folderRow(_ title: String, folder: URL) -> some View {
         HStack {
             Image(systemName: "folder.fill").foregroundStyle(.yellow)
             Text(title).font(.subheadline.monospaced()).lineLimit(1)
             Spacer()
-            Text(Format.megabytes(Paths.folderSize(folder)))
+            Text(sizes[title].map { Format.megabytes($0) } ?? "…")
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
@@ -209,7 +232,7 @@ struct OthersView: View {
     }
 
     private var reportURL: URL {
-        let tail = String(Paths.logTail(lines: 60).prefix(1200))
+        let tail = String(reportTail.prefix(1200))
         let body = "Descreva o problema aqui.\n\nLogs recentes:\n```\n\(tail)\n```\n\nÁrea: \(settingsStore.settings.area.rawValue) · Versão: \(settingsStore.settings.area == .rust ? settingsStore.settings.rustVersionId : settingsStore.settings.javaVersionId)"
         var components = URLComponents(string: "https://github.com/WandersTest3/Pojarush_Test3/issues/new")!
         components.queryItems = [

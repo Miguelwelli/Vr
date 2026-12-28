@@ -141,6 +141,7 @@ struct MouseView: View {
         }
     }
 
+    @MainActor
     private func loadPicked(_ item: PhotosPickerItem?) async {
         guard let item, let data = try? await item.loadTransferable(type: Data.self),
               let image = UIImage(data: data) else { return }
