@@ -1,5 +1,5 @@
 diff --git a/src/platform_impl/ios/event_loop.rs b/src/platform_impl/ios/event_loop.rs
-index a093b7b..13f2c40 100644
+index a093b7b..3705c58 100644
 --- a/src/platform_impl/ios/event_loop.rs
 +++ b/src/platform_impl/ios/event_loop.rs
 @@ -159,8 +159,13 @@ impl<T: 'static> EventLoop<T> {
@@ -67,7 +67,7 @@ index a093b7b..13f2c40 100644
          app_state::will_launch(self.mtm, handler);
  
          extern "C" {
-@@ -492,3 +521,45 @@ fn setup_control_flow_observers() {
+@@ -492,3 +521,49 @@ fn setup_control_flow_observers() {
          CFRunLoopAddObserver(main_loop, end_observer, kCFRunLoopDefaultMode);
      }
  }
@@ -80,21 +80,25 @@ index a093b7b..13f2c40 100644
 +// the synchronization point, so no other lock guards the transfer.
 +// ---------------------------------------------------------------------------
 +
++use objc2::{declare_class, mutability, sel, DeclaredClass};
++
 +static MAIN_HOP_CLOSURE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
 +    std::sync::Mutex::new(None);
 +
-+objc2::declare_class!(
++declare_class!(
 +    struct PojarushMainHop;
 +
 +    unsafe impl ClassType for PojarushMainHop {
 +        type Super = NSObject;
-+        type Mutability = objc2::mutability::InteriorMutable;
++        type Mutability = mutability::InteriorMutable;
 +        const NAME: &'static str = "PojarushMainHop";
 +    }
 +
-+    impl DeclaredClass for PojarushMainHop {}
++    impl DeclaredClass for PojarushMainHop {
++        type Ivars = ();
++    }
 +
-+    impl PojarushMainHop {
++    unsafe impl PojarushMainHop {
 +        #[method(pojarushRunHop)]
 +        fn pojarush_run_hop(&self) {
 +            let closure = MAIN_HOP_CLOSURE.lock().unwrap().take();
@@ -110,6 +114,6 @@ index a093b7b..13f2c40 100644
 +    let hop: Retained<PojarushMainHop> =
 +        unsafe { msg_send_id![PojarushMainHop::class(), new] };
 +    let _: () = unsafe {
-+        objc2::msg_send![&*hop, performSelectorOnMainThread: objc2::sel!(pojarushRunHop), withObject: ptr::null::<NSObject>(), waitUntilDone: true]
++        objc2::msg_send![&*hop, performSelectorOnMainThread: sel!(pojarushRunHop), withObject: ptr::null::<NSObject>(), waitUntilDone: true]
 +    };
 +}
