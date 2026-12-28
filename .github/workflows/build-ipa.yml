@@ -54,6 +54,21 @@ jobs:
           git -C "$RUNNER_TEMP/upstream" checkout "$HORIZON_REPO_COMMIT"
           git clone --depth 1 --branch v0.30.13 https://github.com/rust-windowing/winit "$RUNNER_TEMP/winit"
 
+      # The engine build is the long pole (~35 min cold). Cache cargo
+      # artifacts; the key covers every input that changes compiled output
+      # (pinned upstream commit lives in this file's env), and cargo's own
+      # fingerprints rebuild whatever a restore-key fallback got stale.
+      - name: Cache Rust build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            PojarushIOS/build/cargo-target
+            PojarushIOS/PojarushCore/target
+            ~/.cargo/registry
+          key: cargo-horizon-${{ runner.os }}-${{ hashFiles('.github/workflows/build-ipa.yml', 'PojarushIOS/HorizonIOS/bridge/**', 'PojarushIOS/HorizonIOS/patches/**', 'PojarushIOS/Scripts/build-horizon.sh', 'PojarushIOS/Scripts/build-core.sh', 'PojarushIOS/PojarushCore/**') }}
+          restore-keys: |
+            cargo-horizon-${{ runner.os }}-
+
       - name: Check whether signing secrets are configured
         env:
           CERT: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}

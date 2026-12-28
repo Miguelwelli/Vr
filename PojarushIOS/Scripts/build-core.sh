@@ -25,9 +25,18 @@ test -f "$LIB" || { echo "static library not produced: $LIB" >&2; exit 1; }
 
 HEADERS_DIR="$(mktemp -d)"
 cp "$CORE_DIR/include/pojarush_core.h" "$HEADERS_DIR/"
+# One merged modulemap for both vendored static frameworks: Xcode copies
+# every linked framework's headers into a single include/ dir, so a second
+# module.modulemap (PojarushHorizon's) collides with this one ("Multiple
+# commands produce .../include/module.modulemap"). build-horizon.sh therefore
+# ships its header without a modulemap, and this map declares both modules.
 cat > "$HEADERS_DIR/module.modulemap" <<'MAP'
 framework module PojarushCore {
     header "pojarush_core.h"
+    export *
+}
+module PojarushHorizon {
+    header "pojarush_horizon.h"
     export *
 }
 MAP

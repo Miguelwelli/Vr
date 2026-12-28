@@ -61,6 +61,9 @@ if [ "$MODE" = real ]; then
 
     echo "== Building $TARGET (horizon-ios-bridge) =="
     rustup target add "$TARGET"
+    # Persistent target dir (outside $WORK, wiped above) so CI can cache the
+    # compiled artifacts between runs; source paths are stable across runs.
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$IOS_ROOT/build/cargo-target}"
     if ! IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" \
         cargo build --release --target "$TARGET" \
             --manifest-path "$WORK/horizon-ios-bridge/Cargo.toml" > "$WORK/cargo-build.log" 2>&1; then
@@ -73,7 +76,7 @@ if [ "$MODE" = real ]; then
         exit 1
     fi
     tail -5 "$WORK/cargo-build.log"
-    LIB="$WORK/horizon-ios-bridge/target/$TARGET/release/libhorizon_ios_bridge.a"
+    LIB="$CARGO_TARGET_DIR/$TARGET/release/libhorizon_ios_bridge.a"
 else
     echo "== Horizon engine (stub): no upstream sources configured =="
     echo "   Set POJARUSH_HORIZON_REPO + POJARUSH_WINIT_DIR for the real engine (see docs/BUILDING_IPA.md)."
@@ -86,12 +89,10 @@ test -f "$LIB" || { echo "static library not produced: $LIB" >&2; exit 1; }
 
 HEADERS_DIR="$(mktemp -d)"
 cp "$ENGINE_DIR/bridge/include/pojarush_horizon.h" "$HEADERS_DIR/"
-cat > "$HEADERS_DIR/module.modulemap" <<'MAP'
-framework module PojarushHorizon {
-    header "pojarush_horizon.h"
-    export *
-}
-MAP
+# No module.modulemap here on purpose: PojarushCore.xcframework carries one
+# merged modulemap declaring both modules. Two modulemaps collide when Xcode
+# copies both frameworks' headers into the app target's single include/
+# ("Multiple commands produce .../include/module.modulemap").
 
 rm -rf "$OUT"
 xcodebuild -create-xcframework \
