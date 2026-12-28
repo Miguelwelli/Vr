@@ -35,6 +35,15 @@ log = "0.4"
 
 [patch.crates-io]
 winit = { path = "../winit", default-features = false, features = ["rwh_06"] }
+# Horizon's vendored forks. Upstream puts these patches in its workspace-root
+# manifest, but [patch] only applies from the build root — here, this crate —
+# so repeat them (skipping android-activity, unused on iOS). Without them the
+# registry naga/wgpu-hal lack Horizon APIs (parse_with_nesting_limit,
+# pipeline_store) and the build fails in horizon-shaders/horizon-hdr.
+wgpu-hal = { path = "../upstream/horizon/third_party/wgpu-hal" }
+naga = { path = "../upstream/horizon/third_party/naga" }
+pp-rs = { path = "../upstream/horizon/third_party/pp-rs" }
+libmimalloc-sys = { path = "../upstream/horizon/third_party/libmimalloc-sys" }
 
 [profile.release]
 # The IPA is sideloaded; symbol size is not worth link time here.
