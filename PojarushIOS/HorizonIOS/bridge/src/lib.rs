@@ -312,10 +312,12 @@ pub extern "C" fn pojarush_prepare_sounds(
 ) -> c_int {
     let callbacks = Callbacks { ctx: ctx as usize, log_fn, progress_fn: None };
     let minecraft = text(minecraft_dir);
+    let root_buf = PathBuf::from(text(root));
+    let minecraft_buf = PathBuf::from(&minecraft);
     let log = |line: &str| callbacks.log(line);
     match horizon_prepare::sounds(
-        &PathBuf::from(text(root)),
-        if minecraft.is_empty() { None } else { Some(&PathBuf::from(minecraft)) },
+        &root_buf,
+        if minecraft.is_empty() { None } else { Some(&minecraft_buf) },
         &log,
     ) {
         Ok(_) => 0,
