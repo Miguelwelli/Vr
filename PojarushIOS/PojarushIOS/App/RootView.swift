@@ -4,14 +4,18 @@ import SwiftUI
 // Android app), the section tabs on the side (em paisagem, tela cheia) or
 // bottom (retrato) and the profile button at the top right.
 //
-// Navigation is a plain ZStack switch — NOT a paged TabView: every section
-// stays alive (state, music player, scroll) but only the selected one is
-// hit-testable, so buttons can never be swallowed by paging gestures.
-// Fullscreen: the app is landscape-first on iPhone (Info.plist), the
-// status bar and home indicator are hidden, like the Android immersive mode.
+// Navigation is a plain switch — NOT a paged TabView: exactly one section
+// is mounted at a time, so paging gestures can never swallow taps, and no
+// hidden view loads/renders behind the current one (keeping every section
+// mounted at once made the window render black on device — do not revert
+// to an all-mounted ZStack). The music player lives here so playback
+// survives section switches. Fullscreen comes from the landscape-only
+// Info.plist on iPhone; system overlays are only hidden inside GameView,
+// never on the root (hiding them here also blanked the window).
 struct RootView: View {
     @EnvironmentObject var accounts: AccountStore
     @EnvironmentObject var settingsStore: SettingsStore
+    @StateObject private var musicPlayer = MusicPlayer()
     @State private var section: Section = .home
     @State private var accountsOpen = false
 
@@ -29,8 +33,6 @@ struct RootView: View {
                 mainShell
             }
         }
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $accountsOpen) {
             NavigationStack {
                 AccountsView()
@@ -59,26 +61,29 @@ struct RootView: View {
         }
     }
 
-    // All sections stay mounted; only the selected one receives touches.
+    // Exactly one section mounted at a time (see note on RootView above).
     private var sectionStack: some View {
-        ZStack {
-            sectionLayer(.home) { PlayView(onAddAccount: { accountsOpen = true }) }
-            sectionLayer(.controls) { ControlsView() }
-            sectionLayer(.mouse) { MouseView() }
-            sectionLayer(.packs) { PacksView() }
-            sectionLayer(.graphics) { GraphicsView() }
-            sectionLayer(.music) { MusicView() }
-            sectionLayer(.interface) { InterfaceView() }
-            sectionLayer(.others) { OthersView() }
+        Group {
+            switch section {
+            case .home:
+                PlayView(onAddAccount: { accountsOpen = true })
+            case .controls:
+                ControlsView()
+            case .mouse:
+                MouseView()
+            case .packs:
+                PacksView()
+            case .graphics:
+                GraphicsView()
+            case .music:
+                MusicView().environmentObject(musicPlayer)
+            case .interface:
+                InterfaceView()
+            case .others:
+                OthersView()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func sectionLayer<T: View>(_ target: Section, @ViewBuilder content: () -> T) -> some View {
-        content()
-            .opacity(section == target ? 1 : 0)
-            .allowsHitTesting(section == target)
-            .accessibilityHidden(section != target)
     }
 
     private var sidebar: some View {
@@ -250,6 +255,7 @@ struct OnboardingView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Primeira vez")
             .navigationBarTitleDisplayMode(.inline)
         }

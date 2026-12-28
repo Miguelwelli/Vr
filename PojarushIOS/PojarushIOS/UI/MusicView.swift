@@ -99,7 +99,8 @@ final class MusicPlayer: ObservableObject {
 // favorites, shuffle/repeat and the muffled gameplay sound toggle.
 struct MusicView: View {
     @EnvironmentObject var settingsStore: SettingsStore
-    @StateObject private var music = MusicPlayer()
+    // Owned by RootView so playback survives section switches.
+    @EnvironmentObject var music: MusicPlayer
     @State private var importing = false
     @State private var statusText: String?
 

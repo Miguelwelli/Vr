@@ -42,7 +42,6 @@ struct GameView: View {
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
         .onAppear {
             showMouse = settingsStore.settings.virtualMouse
             Paths.appendLog("Tela de jogo aberta (área \(settingsStore.settings.area.rawValue), motor embutido: \(engineAvailable))")
