@@ -236,3 +236,26 @@ index 06852563..3ae59730 100644
  pub mod android;
  /// The deterministic commands microbenchmark harness, for its example only:
  /// not part of the shipped game or the mod surface.
+diff --git a/horizon/crates/horizon-threads/src/heap_owner.rs b/horizon/crates/horizon-threads/src/heap_owner.rs
+index 41408dec..e677d51a 100644
+--- a/horizon/crates/horizon-threads/src/heap_owner.rs
++++ b/horizon/crates/horizon-threads/src/heap_owner.rs
+@@ -260,6 +260,9 @@ unsafe extern "C" {
+     /// Visit only the pages the heap holds but no thread's queue does: pages whose thread gave
+     /// them up, and singleton pages, which v3 tracks on the heap (they are abandoned at once,
+     /// `page.c:mi_huge_page_alloc`).
++    /// Pojarush iOS patch: libmimalloc-sys's generated bindings omit
++    /// `mi_thread_id` for aarch64-apple-ios; the C symbol is always linked.
++    fn mi_thread_id() -> usize;
+     fn mi_heap_visit_abandoned_blocks(
+         heap: *mut Heap,
+         visit_all_blocks: bool,
+@@ -272,7 +275,7 @@ unsafe extern "C" {
+ /// `_mi_prim_thread_id()` value (a TEB or thread-pointer address, never an OS thread id).
+ fn own_thread_id() -> usize {
+     // SAFETY: pure identity read, no arguments and no allocation.
+-    unsafe { mi::mi_thread_id() }
++    unsafe { mi_thread_id() }
+ }
+ 
+ thread_local! {

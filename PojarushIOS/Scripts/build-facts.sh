@@ -13,6 +13,7 @@
 # The pinned version/shas come from horizon/research-lock.json of that
 # clone, so the archive always matches the engine the app was built with.
 set -euo pipefail
+trap 'echo "::error::build-facts failed at line $LINENO (exit $?) near: $BASH_COMMAND"' ERR
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IOS_ROOT="$(cd "$HERE/.." && pwd)"
@@ -103,11 +104,14 @@ for url, dest, h in jobs.values():
 PYEOF
 wc -l < "$WORK/assets.txt" | xargs echo "asset objects:"
 # Parallel fetch, 8 at a time; each line: url sha1 dest.
-cat "$WORK/assets.txt" | xargs -P 8 -n 3 bash -c '
+if ! cat "$WORK/assets.txt" | xargs -P 8 -n 3 bash -c '
     dest="$3"; dir="$(dirname "$dest")"; mkdir -p "$dir"
     [ -f "$dest" ] && [ "$(shasum -a 1 "$dest" | awk "{print \$1}")" = "$2" ] && exit 0
     curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$1" -o "$dest.tmp" && mv "$dest.tmp" "$dest"
-' _
+' _; then
+    echo "::error::asset objects download failed"
+    exit 1
+fi
 
 # --- Prepare + pack ---------------------------------------------------------
 echo "== Building horizon-prepare (host) =="
@@ -116,10 +120,14 @@ BIN="$REPO/horizon/target/release/horizon-prepare"
 test -x "$BIN" || { echo "horizon-prepare binary not found: $BIN" >&2; exit 1; }
 
 echo "== horizon-prepare --prepare --complete =="
-"$BIN" --prepare --complete \
+if ! "$BIN" --prepare --complete \
     --root "$WORK/prepare-root" \
     --minecraft-dir "$MC" \
-    --server-jar "$MC/server-$VERSION.jar"
+    --server-jar "$MC/server-$VERSION.jar" > "$WORK/prepare.log" 2>&1; then
+    tail -30 "$WORK/prepare.log" | while IFS= read -r line; do echo "::error::prepare: ${line}"; done
+    exit 1
+fi
+tail -5 "$WORK/prepare.log"
 
 RESOURCES="$WORK/prepare-root/.local/horizon-client/$VERSION"
 test -f "$RESOURCES/horizon-resources.json" || { echo "preparation produced no horizon-resources.json" >&2; exit 1; }
