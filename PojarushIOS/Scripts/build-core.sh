@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Builds the portable Rust core (PojarushCore) for iOS (arm64, device) and
+# packs it as Frameworks/PojarushCore.xcframework, which the app links.
+#
+# Requires: rustup (https://rustup.rs), Xcode command line tools.
+# Host tests run first: cargo test (logic parity with the Swift side).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+IOS_ROOT="$(cd "$HERE/.." && pwd)"
+CORE_DIR="$IOS_ROOT/PojarushCore"
+TARGET="${POJARUSH_IOS_TARGET:-aarch64-apple-ios}"
+
+command -v cargo >/dev/null 2>&1 || { echo "cargo not found: install Rust with https://rustup.rs" >&2; exit 1; }
+
+echo "== Host tests =="
+cargo test --manifest-path "$CORE_DIR/Cargo.toml" --release -q
+
+echo "== Building $TARGET =="
+rustup target add "$TARGET"
+cargo build --release --target "$TARGET" --manifest-path "$CORE_DIR/Cargo.toml"
+
+LIB="$CORE_DIR/target/$TARGET/release/libpojarush_core.a"
+test -f "$LIB" || { echo "static library not produced: $LIB" >&2; exit 1; }
+
+HEADERS_DIR="$(mktemp -d)"
+cp "$CORE_DIR/include/pojarush_core.h" "$HEADERS_DIR/"
+cat > "$HEADERS_DIR/module.modulemap" <<'MAP'
+framework module PojarushCore {
+    header "pojarush_core.h"
+    export *
+}
+MAP
+
+rm -rf "$IOS_ROOT/Frameworks/PojarushCore.xcframework"
+xcodebuild -create-xcframework \
+  -library "$LIB" \
+  -headers "$HEADERS_DIR" \
+  -output "$IOS_ROOT/Frameworks/PojarushCore.xcframework"
+
+rm -rf "$HEADERS_DIR"
+echo "OK: $IOS_ROOT/Frameworks/PojarushCore.xcframework"

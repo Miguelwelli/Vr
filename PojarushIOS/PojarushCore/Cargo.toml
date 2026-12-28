@@ -1,0 +1,13 @@
+[package]
+name = "pojarush-core"
+version = "1.0.0"
+edition = "2021"
+description = "Portable core of the Pojarush iOS launcher: offline UUIDs and control-layout checks, exposed to Swift over a C ABI."
+license = "LicenseRef-Proprietary-WandersTest3"
+
+[lib]
+name = "pojarush_core"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 2

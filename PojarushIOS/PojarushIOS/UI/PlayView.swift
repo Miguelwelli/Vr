@@ -1,0 +1,265 @@
+import SwiftUI
+
+// Play page: profile/skin, the big Play button, preparation status, the
+// preparation download (with progress), version pickers per area and a
+// tail of the log.
+struct PlayView: View {
+    @EnvironmentObject var accounts: AccountStore
+    @EnvironmentObject var settingsStore: SettingsStore
+
+    @State private var playing = false
+    @State private var preparing = false
+    @State private var prepareStage = ""
+    @State private var prepareFraction: Double = 0
+    @State private var statusText: String?
+    @State private var logText = Paths.logTail()
+    @State private var manifestVersions: [VersionManifest.Entry] = []
+    @State private var manifestError: String?
+
+    private var area: GameArea { settingsStore.settings.area }
+    private var isPrepared: Bool {
+        area == .rust
+            ? Paths.isPreparedRust(versionId: settingsStore.settings.rustVersionId)
+            : Paths.isPreparedJava(versionId: settingsStore.settings.javaVersionId)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                heroCard
+                playControls
+                if preparing { progressCard }
+                if let statusText {
+                    Text(statusText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .pojarushCard()
+                }
+                manageCard
+                logCard
+            }
+            .padding(16)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .fullScreenCover(isPresented: $playing) {
+            GameView()
+        }
+        .onAppear { refreshLog(); Task { await loadManifest() } }
+    }
+
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                SkinAvatar(name: accounts.active?.name ?? "", size: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(accounts.active?.name ?? "Sem conta")
+                        .font(.title3.weight(.bold))
+                    Text(area == .rust
+                         ? "Motor Horizon (Rust) · Minecraft \(settingsStore.settings.rustVersionId)"
+                         : "Minecraft Java (original) · \(settingsStore.settings.javaVersionId)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(isPrepared ? "Preparado neste aparelho." : "Ainda falta baixar/preparar o jogo.")
+                        .font(.caption)
+                        .foregroundStyle(isPrepared ? Color.green : Color.orange)
+                }
+                Spacer()
+            }
+
+            Text("O Pojarush_Test3 não contém arquivos da Mojang: ele baixa o Minecraft da Mojang e o prepara no aparelho. É preciso ter o Minecraft: Java Edition.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .pojarushCard()
+    }
+
+    private var playControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                Task { await playTapped() }
+            } label: {
+                HStack {
+                    Image(systemName: "play.fill")
+                    Text(area == .rust ? "Jogar" : "Jogar")
+                        .font(.title3.weight(.bold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(preparing)
+
+            if accounts.active == nil {
+                Text("Escolha um nome de jogador ou entre com Microsoft para jogar — botão Conta, no topo.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if !isPrepared {
+                Button(preparing ? "Preparando…" : "Baixar e preparar o Minecraft") {
+                    Task { await prepareTapped() }
+                }
+                .buttonStyle(.bordered)
+                .disabled(preparing)
+            }
+
+            versionPickers
+        }
+        .pojarushCard()
+    }
+
+    private var versionPickers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if area == .rust {
+                Picker("Versão Rust", selection: Binding(
+                    get: { settingsStore.settings.rustVersionId },
+                    set: { settingsStore.settings.rustVersionId = $0 }
+                )) {
+                    Text("26.4.1").tag("26.4.1")
+                    Text("26.3").tag("26.3")
+                }
+                .pickerStyle(.segmented)
+            } else {
+                if manifestVersions.isEmpty {
+                    Picker("Versão Java", selection: Binding(
+                        get: { settingsStore.settings.javaVersionId },
+                        set: { settingsStore.settings.javaVersionId = $0 }
+                    )) {
+                        Text(settingsStore.settings.javaVersionId).tag(settingsStore.settings.javaVersionId)
+                    }
+                } else {
+                    Picker("Versão Java", selection: Binding(
+                        get: { settingsStore.settings.javaVersionId },
+                        set: { settingsStore.settings.javaVersionId = $0 }
+                    )) {
+                        ForEach(manifestVersions) { entry in
+                            Text("\(entry.id)\(entry.type == "snapshot" ? " (snapshot)" : "")").tag(entry.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                if let manifestError {
+                    Text(manifestError).font(.caption).foregroundStyle(.orange)
+                }
+                Text("O manifesto completo vem da Mojang (piston-meta). Mods de outros loaders/versões são avisados antes de abrir o jogo.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Preparando o Minecraft").cardTitle("Preparando o Minecraft")
+            ProgressView(value: prepareFraction)
+            Text(prepareStage)
+                .font(.subheadline).foregroundStyle(.secondary)
+            Text("A primeira vez baixa o cliente e os assets da Mojang (sons incluídos). Você pode-rá continuar usando o launcher enquanto prepara.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .pojarushCard()
+    }
+
+    private var manageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Gerenciar").cardTitle("Gerenciar")
+            HStack(spacing: 18) {
+                stat(label: "Pasta do jogo", value: Format.megabytes(Paths.folderSize(area == .rust ? Paths.rustGameDir(versionId: settingsStore.settings.rustVersionId) : Paths.javaVersionDir(settingsStore.settings.javaVersionId))))
+                stat(label: "Pacotes", value: "\(packCount)")
+                stat(label: "Logs", value: Format.megabytes(Paths.folderSize(Paths.logsDir)))
+            }
+            Text("Arquivos em Files → Pojarush_Test3 (mesma organização do Android: horizon/game, java/versions, controls, logs).")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .pojarushCard()
+    }
+
+    private var packCount: Int {
+        let dir = area == .rust ? Paths.rustResourcePacksDir : Paths.javaResourcePacksDir(settingsStore.settings.javaVersionId)
+        return (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) ?? 0
+    }
+
+    private func stat(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.headline)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var logCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Log").cardTitle("Log")
+                Spacer()
+                Button("Atualizar") { refreshLog() }
+                    .font(.caption.weight(.semibold))
+                ShareLink(item: URL(string: "data:text/plain;base64," + (Paths.logTail(lines: 400).data(using: .utf8)?.base64EncodedString() ?? "")) ?? Paths.logFile) {
+                    Label("Compartilhar logs", systemImage: "square.and.arrow.up")
+                        .font(.caption.weight(.semibold))
+                }
+            }
+            ScrollView {
+                Text(logText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(height: 130)
+        }
+        .pojarushCard()
+    }
+
+    // MARK: - Actions
+
+    private func playTapped() async {
+        guard let profile = accounts.active else {
+            statusText = "Adicione uma conta primeiro (botão Conta, no topo)."
+            return
+        }
+        if profile.microsoft {
+            _ = await accounts.refreshed(profile)
+        }
+        if !isPrepared {
+            await prepareTapped()
+            guard isPrepared else { return }
+        }
+        playing = true
+    }
+
+    private func prepareTapped() async {
+        preparing = true
+        statusText = nil
+        do {
+            let onProgress: (PrepareService.Progress) -> Void = { progress in
+                DispatchQueue.main.async {
+                    prepareStage = progress.stage
+                    prepareFraction = progress.fraction
+                }
+            }
+            if area == .rust {
+                try await PrepareService.prepareRust(versionId: settingsStore.settings.rustVersionId, onProgress: onProgress)
+            } else {
+                try await PrepareService.prepareJava(versionId: settingsStore.settings.javaVersionId, onProgress: onProgress)
+            }
+            statusText = "Minecraft \(area == .rust ? settingsStore.settings.rustVersionId : settingsStore.settings.javaVersionId) preparado. Toque em Jogar."
+        } catch {
+            statusText = "Não consegui preparar: \(error.localizedDescription)"
+            Paths.appendLog("Falha ao preparar: \(error.localizedDescription)")
+        }
+        preparing = false
+        refreshLog()
+    }
+
+    private func loadManifest() async {
+        do {
+            let manifest = try await MojangAPI.fetchManifest()
+            manifestVersions = Array(manifest.versions.filter { $0.type == "release" }.prefix(40))
+        } catch {
+            manifestError = "Sem conexão com a Mojang agora — usando a versão salva."
+        }
+    }
+
+    private func refreshLog() {
+        logText = Paths.logTail()
+    }
+}

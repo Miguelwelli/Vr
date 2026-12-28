@@ -1,0 +1,19 @@
+Copyright (c) 2025-2026 WandersTest3. All rights reserved.
+
+This software and its source code are proprietary. No part of this software may be
+copied, modified, distributed, sublicensed, or used in any form without the express
+written permission of the copyright holder.
+
+---
+
+This repository is an iOS (.ipa) recreation of WandersTest3's Pojarush_Test3
+Android launcher (https://github.com/WandersTest3/Pojarush_Test3). The original
+author and sole rights holder is Wanders_Test3, as stated above. This recreation
+preserves that attribution and license notice and does not claim transfer of
+authorship or ownership.
+
+Third-party components keep their own licenses:
+- Horizon (https://github.com/horizon-rust/horizon): LGPL-3.0-or-later.
+- The Java-area components of the original Android project (OpenJDK,
+  MobileGlues, Mesa, LWJGL, SDL, OpenAL Soft and others): each under its
+  author's license, as listed in the original app's Info section.

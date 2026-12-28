@@ -1,0 +1,21 @@
+# Xcode / build products
+PojarushIOS.xcodeproj/
+PojarushIOS/build/
+PojarushIOS/Frameworks/*.xcframework/
+DerivedData/
+*.ipa
+Payload/
+
+# Rust
+PojarushIOS/PojarushCore/target/
+
+# Signing material must never be committed
+*.p12
+*.mobileprovision
+*.cer
+pojarush.jks
+.store_password.txt
+.key_password.txt
+.key_alias.txt
+
+.DS_Store
