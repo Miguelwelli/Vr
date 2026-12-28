@@ -32,7 +32,7 @@ env:
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
     # Tags (real releases) and manual runs only: branch pushes queue just
     # the IPA job, which gets macOS runners faster under current capacity.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
