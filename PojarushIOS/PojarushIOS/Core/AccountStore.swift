@@ -82,9 +82,11 @@ final class AccountStore: ObservableObject {
         let addStatus = SecItemAdd(query as CFDictionary, &addResult)
         if addStatus == errSecSuccess { return true }
         if addStatus == errSecDuplicateItem {
-            let update: [String: Any] = [kSecValueData as String: data]
-            var updateResult: CFTypeRef?
-            return SecItemUpdate(base as CFDictionary, update as CFDictionary, &updateResult) == errSecSuccess
+            // Delete + add instead of SecItemUpdate: the update call's result
+            // parameter changed shape in newer SDKs; delete/add is stable.
+            _ = SecItemDelete(base as CFDictionary)
+            var retryResult: CFTypeRef?
+            return SecItemAdd(query as CFDictionary, &retryResult) == errSecSuccess
         }
         #endif
         return false
