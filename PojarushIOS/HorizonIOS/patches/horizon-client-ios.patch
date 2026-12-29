@@ -451,6 +451,20 @@ index 08280379..95a5a423 100644
      fn suspended(&mut self, _: &ActiveEventLoop) {
          self.pause_for_android_suspend();
          if let Some(renderer) = &mut self.renderer {
+diff --git a/horizon/crates/horizon-client/src/game/world/integrated.rs b/horizon/crates/horizon-client/src/game/world/integrated.rs
+index f7b492f5..60cb0d59 100644
+--- a/horizon/crates/horizon-client/src/game/world/integrated.rs
++++ b/horizon/crates/horizon-client/src/game/world/integrated.rs
+@@ -2036,6 +2036,9 @@ impl Game<'_> {
+                 log::error!("Horizon: crashed integrated server: {error}");
+             }
+         }
++        #[cfg(any(target_os = "android", target_os = "ios"))]
++        crate::android::finished(101);
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         std::process::exit(101);
+     }
+ }
 diff --git a/horizon/crates/horizon-client/src/lib.rs b/horizon/crates/horizon-client/src/lib.rs
 index 06852563..3ae59730 100644
 --- a/horizon/crates/horizon-client/src/lib.rs
@@ -464,6 +478,20 @@ index 06852563..3ae59730 100644
  pub mod android;
  /// The deterministic commands microbenchmark harness, for its example only:
  /// not part of the shipped game or the mod surface.
+diff --git a/horizon/crates/horizon-guest-stack/src/lib.rs b/horizon/crates/horizon-guest-stack/src/lib.rs
+index 47f63c4a..24ff2dd4 100644
+--- a/horizon/crates/horizon-guest-stack/src/lib.rs
++++ b/horizon/crates/horizon-guest-stack/src/lib.rs
+@@ -220,7 +220,8 @@ pub fn prepare_main() {
+         eprintln!("GuestStackUnavailable: {error}");
+         // Pojarush: ending here closes the game on a phone with nothing to show for it. The game
+         // itself needs far less stack, and each guest entry still checks (`check_current`).
+-        #[cfg(not(target_os = "android"))]
++        // The iOS port shares the launcher process, so it must not exit either.
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         std::process::exit(1);
+     }
+ }
 diff --git a/horizon/crates/horizon-hdr/Cargo.toml b/horizon/crates/horizon-hdr/Cargo.toml
 index 830c1acc..4069512b 100644
 --- a/horizon/crates/horizon-hdr/Cargo.toml

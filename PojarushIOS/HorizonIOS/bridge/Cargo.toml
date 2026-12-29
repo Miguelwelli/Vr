@@ -30,6 +30,11 @@ horizon-client = { path = "../upstream/horizon/crates/horizon-client", default-f
 horizon-prepare = { path = "../upstream/horizon/crates/horizon-prepare", default-features = false }
 horizon-friends = { path = "../upstream/horizon/crates/horizon-friends", features = ["game"] }
 horizon-platform = { path = "../upstream/horizon/crates/horizon-platform" }
+# Guest-stack sizing for the game thread: horizon-guest-stack refuses
+# threads below GUEST_STACK_BYTES + HOST_HEADROOM (136 MiB) — spawning
+# smaller made prepare_main exit the launcher process (the iOS port
+# patch now keeps it from exiting, but the builder is the real fix).
+horizon-guest-stack = { path = "../upstream/horizon/crates/horizon-guest-stack" }
 horizon-threads = { path = "../upstream/horizon/crates/horizon-threads" }
 log = "0.4"
 

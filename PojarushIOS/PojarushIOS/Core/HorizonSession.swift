@@ -151,9 +151,22 @@ final class HorizonSession: ObservableObject {
         pollTimer = nil
         let code = HorizonBridge.exitCode
         if let dir = exitFileURL?.deletingLastPathComponent() {
+            var parts: [String] = []
             let reasonURL = dir.appendingPathComponent("exit-reason")
-            exitReason = (try? String(contentsOf: reasonURL, encoding: .utf8))?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if let reason = (try? String(contentsOf: reasonURL, encoding: .utf8))?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+                parts.append(reason)
+            }
+            // Engine panics land here (bridge panic hook): show the tail so
+            // a crash is diagnosable from the launcher error screen.
+            let crashURL = dir.appendingPathComponent("crash.log")
+            if let crash = try? String(contentsOf: crashURL, encoding: .utf8) {
+                let tail = crash.components(separatedBy: "\n").suffix(14)
+                    .joined(separator: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty { parts.append(tail) }
+            }
+            exitReason = parts.isEmpty ? nil : parts.joined(separator: "\n\n")
         }
         phase = .exited(code)
         ready = false

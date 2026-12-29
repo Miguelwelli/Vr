@@ -41,6 +41,45 @@ fn exit_hook(code: i32) -> ! {
     }
 }
 
+/// Where panic reports go (beside the exit file), for the launcher to show
+/// after an engine crash instead of dying with the game.
+static CRASH_LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn append_crash_log(text: &str) {
+    if let Some(path) = CRASH_LOG.get() {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{text}");
+        }
+    }
+}
+
+/// Logs every engine panic (thread, location, payload, backtrace) to the
+/// crash file. Panics still unwind from here; the game thread's catch
+/// below turns its own into a recorded launcher exit.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("<unnamed>").to_string();
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "<unknown>".to_string());
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "<non-string payload>".to_string());
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        append_crash_log(&format!(
+            "PANIC thread={name} at {location}: {payload}\n{backtrace}"
+        ));
+        previous(info);
+    }));
+}
+
 fn text(ptr: *const c_char) -> String {
     if ptr.is_null() {
         return String::new();
@@ -120,20 +159,39 @@ pub extern "C" fn pojarush_horizon_start(
     }
 
     let _ = android::EXIT.set(exit_hook);
+    let _ = CRASH_LOG.set(
+        PathBuf::from(&exit_file)
+            .parent()
+            .map(|d| d.join("crash.log"))
+            .unwrap_or_else(|| PathBuf::from("crash.log")),
+    );
+    install_panic_hook();
 
-    let spawned = std::thread::Builder::new()
+    // horizon_guest_stack::builder() sizes the thread at
+    // GUEST_STACK_BYTES + HOST_HEADROOM (136 MiB): horizon-guest-stack
+    // refuses smaller stacks, and a 128 MiB thread made prepare_main
+    // exit the whole launcher process on tap-to-play.
+    let spawned = horizon_guest_stack::builder()
         .name("pojarush-horizon".to_string())
-        // The guest stack guard rejects small stacks; a large virtual
-        // reservation costs nothing until touched.
-        .stack_size(128 * 1024 * 1024)
         .spawn(move || {
             let _ = std::fs::create_dir_all(&game_dir);
             let _ = std::env::set_current_dir(&game_dir);
             if horizon_platform::hooks::register(&horizon_friends::game::HOOKS).is_err() {
                 log::warn!("Horizon: invite codes can't be joined");
             }
-            horizon_game::run_main(|| horizon_game::main());
-            android::finished(0);
+            // A panic must end the session, not the app: record it like
+            // finished() (Swift polls EXITED and returns to the launcher
+            // with the crash log), then park like the Android _exit.
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                horizon_game::run_main(|| horizon_game::main());
+            }));
+            match run {
+                Ok(()) => android::finished(0),
+                Err(_) => {
+                    append_crash_log("game thread unwound after panic; session ended");
+                    exit_hook(1)
+                }
+            }
         });
     match spawned {
         Ok(_) => 0,

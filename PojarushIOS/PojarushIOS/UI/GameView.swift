@@ -58,7 +58,10 @@ struct GameView: View {
             if canRunEngine { startEngineIfNeeded() }
         }
         .onChange(of: session.phase) { phase in
-            if case .exited = phase {
+            // Clean exit: straight back to the launcher. Error exit: stay
+            // and show the reason (exit-reason / crash.log) — never fail
+            // silently back to the menu.
+            if case .exited(let code) = phase, code == 0 {
                 dismiss()
             }
         }
@@ -81,10 +84,36 @@ struct GameView: View {
                         .multilineTextAlignment(.center)
                     Button("Voltar ao launcher") { dismiss() }
                         .buttonStyle(.borderedProminent)
-                case .exited:
-                    Text("O jogo encerrou.")
-                        .font(.headline)
-                        .foregroundStyle(.white)
+                case .exited(let code):
+                    if code == 0 {
+                        Text("O jogo encerrou.")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                    } else {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 34))
+                            .foregroundStyle(Color.red)
+                        Text("O jogo encerrou com erro (código \(code)).")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                        if let reason = session.exitReason, !reason.isEmpty {
+                            ScrollView {
+                                Text(reason)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxHeight: 220)
+                        }
+                        Text("Feche e reabra o app para tentar de novo (o motor é único por sessão). Se persistir, esse texto é o relatório do erro.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                            .multilineTextAlignment(.center)
+                        Button("Voltar ao launcher") { dismiss() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 default:
                     ProgressView().tint(.white)
                     Text("O jogo está rodando sobre esta tela — os controles ficam sobre a tela do jogo.")
