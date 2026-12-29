@@ -149,7 +149,7 @@ jobs:
 
           - **Unsigned por padrão:** re-assine ao instalar (AltStore, SideStore, equipe pessoal gratuita no Xcode ou TrollStore). AltStore/SideStore trocam o bundle id automaticamente.
           - Sem assinatura Apple paga, o iOS pode pedir reinstalação a cada 7 dias (equipe gratuita).
-          - O IPA contém o launcher (SwiftUI), o núcleo Rust e o motor Horizon (Rust/Metal) embutido; veja docs/PORT-MAP.md sobre o que já roda e o que ainda falta (área Java).
+          - O IPA contém o launcher (SwiftUI), o núcleo Rust e o motor Horizon (Rust/Metal) embutido; veja docs/PORT-MAP.md sobre o que já roda e o que ainda falta (área Java)."
           fi
 
   # Generates horizon-facts-26.4.1.zip (computed tables for Java-free
