@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# estado local do mod (gerado na sua máquina)
+addresses.json
+stations.json
+config.json
+fuel_state.json

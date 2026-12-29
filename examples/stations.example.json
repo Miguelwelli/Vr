@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "stations": [
+    { "name": "Posto_Grove", "x": 0.0, "y": 0.0, "z": 0.0, "radius": 16.0, "kind": "both", "enabled": true,
+      "note": "coordenadas de exemplo — capture as suas com 'safuel station capture'" }
+  ]
+}

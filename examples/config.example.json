@@ -1,0 +1,20 @@
+{
+  "fuel": {
+    "price_per_liter": 6.0,
+    "repair_price_per_health": 2.0,
+    "service_interval_km": 900,
+    "low_fuel_warn": 0.18,
+    "reserve_fraction": 0.06,
+    "station_speed_limit_kmh": 6.0,
+    "wear_penalty": 0.30,
+    "panic_engine_cut": true,
+    "time_scale": 1.0
+  },
+  "mod": {
+    "rate_hz": 20,
+    "dry_run": false,
+    "auto_refuel": true,
+    "auto_repair": true,
+    "verbose": false
+  }
+}

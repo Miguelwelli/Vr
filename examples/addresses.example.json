@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "game": "SLUS-209.46",
+  "fields": {
+    "player_vehicle": { "type": "u32", "address": "0x00201000", "note": "ponteiro do veículo (0 = a pé)" },
+    "vehicle_health": { "type": "f32", "base": "player_vehicle", "offset": 0, "note": "vida do carro" },
+    "vehicle_speed": { "type": "f32", "base": "player_vehicle", "offset": 4, "note": "velocidade" },
+    "vehicle_pos": { "type": "f32", "base": "player_vehicle", "offset": 8, "note": "posição X" },
+    "vehicle_pos_y": { "type": "f32", "base": "player_vehicle", "offset": 12 },
+    "vehicle_pos_z": { "type": "f32", "base": "player_vehicle", "offset": 16 },
+    "vehicle_model": { "type": "u16", "base": "player_vehicle", "offset": 20 },
+    "engine_on": { "type": "u8", "base": "player_vehicle", "offset": 24 },
+    "player_money": { "type": "i32", "address": "0x00201000", "note": "troque pelo endereço calibrado" }
+  }
+}
