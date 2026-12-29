@@ -253,6 +253,11 @@ struct PlayView: View {
             await prepareTapped()
             guard isPrepared else { return }
         }
+        if area == .rust {
+            // Builds before the lock fix prepared without sounds; repair
+            // silently (local copy) so the game opens with audio.
+            await PrepareService.repairSoundsIfNeeded(versionId: settingsStore.settings.rustVersionId)
+        }
         playing = true
     }
 

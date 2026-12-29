@@ -367,6 +367,8 @@ enum PrepareService {
             throw LauncherError.message("A montagem dos recursos do Horizon falhou; veja o registro em Arquivos → logs.")
         }
 
+        installResearchLock(versionId: versionId)
+
         onProgress(Progress(stage: "Copiando os sons…", fraction: 0.9))
         let soundsOK = await Task.detached(priority: .userInitiated) { () -> Bool in
             HorizonBridge.prepareSounds(
@@ -383,6 +385,42 @@ enum PrepareService {
         }
         onProgress(Progress(stage: "Pronto", fraction: 1))
         Paths.appendLog("Preparação do Horizon \(versionId) concluída")
+    }
+
+    /// Installs the engine-pinned research-lock.json at the prepare root,
+    /// where horizon-prepare's lock-reading steps (sounds) look for it. The
+    /// facts archive carries only computed tables, never the lock, and
+    /// older builds never installed it — so the sounds step always failed
+    /// with "research-lock.json: No such file or directory".
+    private static func installResearchLock(versionId: String) {
+        let destination = Paths.prepareRootPath(versionId: versionId)
+            .appendingPathComponent("research-lock.json")
+        guard let lockURL = Bundle.main.url(forResource: "research-lock", withExtension: "json"),
+              let lockData = try? Data(contentsOf: lockURL) else {
+            Paths.appendLog("Aviso: o research-lock.json do motor não está no bundle do app; a etapa de sons pode falhar.")
+            return
+        }
+        if (try? Data(contentsOf: destination)) != lockData {
+            try? lockData.write(to: destination, options: .atomic)
+        }
+    }
+
+    /// Repairs a preparation made by a build whose sounds step failed:
+    /// installs the lock and copies the sounds from the staging tree.
+    /// Runs only when the prepared resources lack minecraft/sounds.json.
+    static func repairSoundsIfNeeded(versionId: String) async {
+        guard versionId == "26.4.1", HorizonBridge.available else { return }
+        let sounds = Paths.resourcesDirPath(versionId: versionId)
+            .appendingPathComponent("minecraft/sounds.json")
+        guard !FileManager.default.fileExists(atPath: sounds.path) else { return }
+        Paths.appendLog("Reparando os sons da preparação \(versionId)…")
+        installResearchLock(versionId: versionId)
+        _ = await Task.detached(priority: .userInitiated) { () -> Bool in
+            HorizonBridge.prepareSounds(
+                root: Paths.prepareRootPath(versionId: versionId),
+                minecraftDir: Paths.stagingDirPath(),
+                onLog: { line in Paths.appendLog(line) })
+        }.value
     }
 
     static func prepareJava(versionId: String, onProgress: @escaping (Progress) -> Void) async throws {
