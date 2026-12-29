@@ -174,7 +174,11 @@ function applyUpdate(body) {
   // Projeto (upsert)
   if (body.project && typeof body.project === 'object' && body.project.name) {
     const p = body.project;
-    const idx = state.projects.findIndex((x) => x.id === (p.id || p.name));
+    const wantId = String(p.id || p.name).toLowerCase();
+    const wantName = String(p.name).toLowerCase();
+    const idx = state.projects.findIndex(
+      (x) => String(x.id).toLowerCase() === wantId || String(x.name).toLowerCase() === wantName
+    );
     const proj = {
       id: p.id || p.name,
       name: String(p.name).slice(0, 80),
