@@ -12,3 +12,6 @@ addresses.json
 stations.json
 config.json
 fuel_state.json
+
+# pacote gerado para download
+*.zip
