@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 from . import __version__
 from .addresses import DEFAULT_PATH as DEFAULT_ADDRESSES, AddressBook, AddressError
 from .hud import make_hud
+from .iso import open_iso
 from .memory import Mem, TYPE_FORMAT
 from .mod import FuelMod, ModConfig
 from .physics import FuelSettings
@@ -609,6 +610,116 @@ def cmd_demo(args) -> int:
 
 
 # ---------------------------------------------------------------------------
+# iso (patch de arquivo dentro da ISO — funciona no iPhone via a-Shell)
+# ---------------------------------------------------------------------------
+PS2_SERIAL_PREFIXES = {
+    "SLUS": "NTSC-U (América)",
+    "SLES": "PAL (Europa)",
+    "SLPS": "NTSC-J (Japão)",
+    "SLPM": "NTSC-J (Japão)",
+    "SCUS": "NTSC-U (América)",
+    "SCES": "PAL (Europa)",
+    "SLKA": "NTSC-K (Coreia)",
+}
+
+
+def cmd_iso(args) -> int:
+    path = Path(args.iso)
+    if args.iso_cmd == "list":
+        with open_iso(path) as iso:
+            print(iso.summary())
+            for entry in iso.entries:
+                if not args.all and entry.track != "":
+                    continue  # por padrão mostra só a árvore que o PS2 lê
+                if args.filter and args.filter.upper() not in entry.path.upper():
+                    continue
+                print(f"  {entry}")
+        return 0
+
+    if args.iso_cmd == "check":
+        with open_iso(path) as iso:
+            print(iso.summary())
+            ok = True
+            cnf = iso.find("SYSTEM.CNF")
+            if cnf is None:
+                print("  [x] SYSTEM.CNF não encontrado — não parece um disco de PS2")
+                ok = False
+            else:
+                text = iso.read_file(cnf).decode("latin-1", "replace")
+                boot = ""
+                for line in text.splitlines():
+                    if "BOOT2" in line.upper():
+                        boot = line.split("=", 1)[-1].strip()
+                print(f"  [ok] SYSTEM.CNF: BOOT2 = {boot or '(?)'}")
+            exe = None
+            for entry in iso.files():
+                if entry.name.upper().startswith(tuple(PS2_SERIAL_PREFIXES)):
+                    exe = entry
+                    break
+            if exe is None:
+                print("  [!] não achei o executável (SLUS/SLES/…) na raiz")
+            else:
+                prefix = exe.name[:4].upper()
+                region = PS2_SERIAL_PREFIXES.get(prefix, "?")
+                print(f"  [ok] executável: {exe.name} ({exe.size:,} bytes) — {region}")
+                print("       esse serial é o que o PCSX2 mostra no 'doctor'")
+            main = iso.find("DATA/MAIN.SCM")
+            if main is None:
+                print("  [!] DATA/MAIN.SCM não encontrado")
+                ok = False
+            else:
+                print(f"  [ok] DATA/MAIN.SCM: {main.size:,} bytes em {main.sectors} setor(es) "
+                      f"(LBA {main.lba})")
+                print(f"       → o seu main.scm modificado precisa ter <= {main.size:,} bytes")
+            for name in ("DATA/SCRIPT.IMG", "DATA/ANIM/ANIMGRP.DAT"):
+                entry = iso.find(name)
+                if entry is not None:
+                    print(f"  [ok] {name}: {entry.size:,} bytes")
+        return 0 if ok else 1
+
+    if args.iso_cmd == "extract":
+        with open_iso(path) as iso:
+            entry = iso.find(args.name)
+            if entry is None:
+                print(f"{args.name} não existe na ISO")
+                return 1
+            destination = Path(args.out) if args.out else Path(entry.name)
+            iso.extract(args.name, destination)
+            print(f"extraído: {args.name} -> {destination} ({entry.size:,} bytes)")
+        return 0
+
+    if args.iso_cmd == "replace":
+        source = Path(args.file)
+        if not source.exists():
+            print(f"arquivo não encontrado: {source}")
+            return 1
+        data = source.read_bytes()
+        with open_iso(path, writable=True) as iso:
+            entry = iso.find(args.name)
+            if entry is None:
+                print(f"{args.name} não existe na ISO")
+                return 1
+            delta = len(data) - entry.size
+            print(f"original: {entry.size:,} bytes · novo: {len(data):,} bytes "
+                  f"({'%+d' % delta})")
+            if delta > 0:
+                print("o arquivo novo é MAIOR que o original. O PS2 valida tamanho de "
+                      "vários arquivos e pode travar no boot.")
+                if not args.force:
+                    print("abortado (use --force se você sabe o que está fazendo)")
+                    return 1
+            iso.replace(args.name, data)
+            if iso.verify(args.name, data):
+                print(f"[ok] {args.name} trocado no lugar (nenhum LBA movido) e conferido por hash")
+            else:
+                print("[x] a verificação por hash falhou — restaure o backup!")
+                return 1
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
 # montagem do parser
 # ---------------------------------------------------------------------------
 def add_connection_options(parser: argparse.ArgumentParser) -> None:
@@ -700,6 +811,26 @@ def build_parser() -> argparse.ArgumentParser:
     q = station_sub.add_parser("remove", help="remove um posto")
     q.add_argument("name")
     q.set_defaults(func=cmd_station)
+
+    p = sub.add_parser("iso", help="ler/patchear arquivos dentro da ISO do PS2 (sem deps)")
+    iso_sub = p.add_subparsers(dest="iso_cmd", required=True)
+    iso_sub.add_parser("check", help="confere se a ISO é de PS2 e mostra serial/região").add_argument(
+        "iso")
+    q = iso_sub.add_parser("list", help="lista os arquivos da ISO")
+    q.add_argument("iso")
+    q.add_argument("--filter", default=None, help="mostra só caminhos que contenham esse texto")
+    q.add_argument("--all", action="store_true", help="inclui a árvore Joliet (nomes duplicados)")
+    q = iso_sub.add_parser("extract", help="extrai um arquivo da ISO")
+    q.add_argument("iso")
+    q.add_argument("name", help="caminho dentro da ISO, ex: DATA/MAIN.SCM")
+    q.add_argument("-o", "--out", default=None)
+    q = iso_sub.add_parser("replace", help="troca um arquivo da ISO no lugar (sem crescer)")
+    q.add_argument("iso")
+    q.add_argument("name", help="caminho dentro da ISO, ex: DATA/MAIN.SCM")
+    q.add_argument("--file", required=True, help="arquivo local com o novo conteúdo")
+    q.add_argument("--force", action="store_true", help="permite arquivo maior (risco de travar)")
+    for iso_sub_parser in iso_sub.choices.values():
+        iso_sub_parser.set_defaults(func=cmd_iso)
 
     p = sub.add_parser("run", help="liga o mod (precisa do PCSX2 com o jogo rodando)")
     add_connection_options(p)

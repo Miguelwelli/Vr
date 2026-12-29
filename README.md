@@ -83,7 +83,7 @@ PINE:
 * **nada é gravado na sua ISO** — o mod é um programa Python que roda ao lado;
 * dá para ligar/desligar, ajustar preços e ver o combustível na hora;
 * a mesma ideia funciona em qualquer revisão do jogo (só recalibra os endereços);
-* o código fica testável: a física é Python puro, com 64 testes automatizados.
+* o código fica testável: a física é Python puro, com 74 testes automatizados.
 
 Trade-off honesto: PINE **só existe no emulador**. Para rodar num PS2 de verdade
 (OPL/HDLoader) o caminho é outro — está descrito em
@@ -112,6 +112,7 @@ safuel station add NOME X Y    # cadastro manual de posto/oficina
 safuel station list | remove   # gerenciar postos
 safuel run                     # liga o mod (--dry-run, --hud console, --price 6)
 safuel demo                    # jogo simulado, sem ISO nem PCSX2
+safuel iso check|list|extract|replace   # mexe em arquivos dentro da ISO (sem deps)
 ```
 
 Exemplos:
@@ -125,6 +126,24 @@ safuel station capture Oficina_LS --kind service
 ```
 
 ---
+
+## iPhone / console (mod dentro da ISO)
+
+No celular não existe "mod ao lado do jogo": o iOS suspende o app de Python
+quando você abre o emulador, e o ARMSX2 — mesmo tendo PINE — atende um cliente
+por vez. Lá o mod precisa estar **dentro da ISO**. O `safuel iso` faz a parte
+que dá para fazer no próprio iPhone (a-Shell), sem IMG Tool:
+
+```sh
+python3 -m safuel iso check  gta-sa.iso                       # serial, região, teto do main.scm
+python3 -m safuel iso extract gta-sa.iso DATA/MAIN.SCM -o main.scm
+#   (compilar com Sanny Builder no modo "GTA SA PS2" — 1x, num computador)
+python3 -m safuel iso replace gta-sa.iso DATA/MAIN.SCM --file main_novo.scm
+```
+
+O `replace` escreve **no mesmo LBA** (nenhum setor se move), atualiza o tamanho
+no registro de diretório, confere por hash e **recusa** arquivo maior — que é o
+que trava o boot do PS2. Passo a passo completo: [docs/05-iphone.md](docs/05-iphone.md).
 
 ## Configuração
 
@@ -195,7 +214,7 @@ Detalhes de protocolo, fórmulas e decisões: [docs/03-como-funciona.md](docs/03
 
 ```bash
 pip install -e .
-pytest        # 64 testes: protocolo, scanner, física, economia, mod, HUD, CLI
+pytest        # 74 testes: protocolo, scanner, física, economia, mod, HUD, CLI
 ```
 
 ---
