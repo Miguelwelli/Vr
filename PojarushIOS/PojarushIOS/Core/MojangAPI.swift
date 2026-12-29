@@ -255,6 +255,12 @@ enum PrepareService {
             throw LauncherError.message("O motor Horizon (iOS) não está embutido nesta build — sem ele não há como montar os recursos do jogo.")
         }
         let versionId = entry.id
+        // Only 26.4.1 has published horizon-facts data and engine support
+        // on iOS today. Fail fast with a clear message instead of
+        // downloading the whole staging tree and dying on a 404.
+        guard versionId == "26.4.1" else {
+            throw LauncherError.message("Os dados de preparação do Horizon para a \(versionId) ainda não foram publicados — o motor iOS embutido cobre a 26.4.1. Troque para a 26.4.1 na tela Jogar.")
+        }
         let staging = Paths.stagingDirPath()
         let versionDir = staging.appendingPathComponent("versions/\(versionId)", isDirectory: true)
         let indexesDir = staging.appendingPathComponent("assets/indexes", isDirectory: true)
@@ -336,6 +342,9 @@ enum PrepareService {
             do {
                 _ = try await Downloader.shared.download(url: try MojangAPI.url(remote), to: factsURL)
             } catch {
+                if error.localizedDescription.contains("(HTTP 404)") {
+                    throw LauncherError.message("Os dados de preparação do Horizon \(versionId) ainda não foram publicados (404). O motor iOS atual cobre a 26.4.1.")
+                }
                 throw LauncherError.message("Não consegui baixar os dados de preparação do Horizon \(versionId) (\(error.localizedDescription)). Os arquivos do Minecraft foram baixados; tente de novo quando houver rede.")
             }
         }

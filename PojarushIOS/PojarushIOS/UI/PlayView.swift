@@ -31,6 +31,13 @@ struct PlayView: View {
         area == .rust ? EngineStore.horizonAvailable : EngineStore.javaRuntimeAvailable
     }
 
+    /// Rust versions whose preparation data/engine the iOS build does not
+    /// cover yet (only 26.4.1 is published). Preparing one would download
+    /// the whole staging tree and die on a missing facts archive.
+    private var rustUnsupported: Bool {
+        area == .rust && settingsStore.settings.rustVersionId != "26.4.1"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -68,7 +75,7 @@ struct PlayView: View {
                          : "Minecraft Java (original) · \(settingsStore.settings.javaVersionId)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(isPrepared ? (engineReady ? (settingsStore.settings.area == .rust && settingsStore.settings.rustVersionId != "26.4.1" ? "Preparado — o motor iOS cobre a 26.4.1." : "Preparado neste aparelho.") : "Arquivos prontos — motor iOS ainda não embutido") : "Ainda falta baixar/preparar o jogo.")
+                    Text(isPrepared ? (engineReady ? (settingsStore.settings.area == .rust && settingsStore.settings.rustVersionId != "26.4.1" ? "Preparado — o motor iOS cobre a 26.4.1." : "Preparado neste aparelho.") : "Arquivos prontos — motor iOS ainda não embutido") : (rustUnsupported ? "A \(settingsStore.settings.rustVersionId) ainda não roda no iOS — use a 26.4.1." : "Ainda falta baixar/preparar o jogo."))
                         .font(.caption)
                         .foregroundStyle(isPrepared ? Color.green : Color.orange)
                 }
@@ -102,13 +109,26 @@ struct PlayView: View {
                     .controlSize(.large)
             }
 
-            if !isPrepared {
+            if !isPrepared && !rustUnsupported {
                 Button(preparing ? "Preparando…" : "Baixar e preparar o Minecraft") {
                     Task { await prepareTapped() }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .disabled(preparing)
+            }
+
+            if rustUnsupported && !isPrepared {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("A versão \(settingsStore.settings.rustVersionId) ainda não tem os dados de preparação publicados nem roda no motor iOS atual (26.4.1). Preparar aqui baixaria tudo e falharia no fim — use a 26.4.1:")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                    Button("Usar a 26.4.1") {
+                        settingsStore.settings.rustVersionId = "26.4.1"
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
             }
         }
         .pojarushCard()
