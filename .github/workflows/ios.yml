@@ -4,7 +4,7 @@ name: ios
 # DISCORD_IPA_WEBHOOK is set.
 on:
   push:
-    branches: [main]
+    branches: [main, "arena/**"]
     paths-ignore: ['**.md', 'docs/**', 'roadmap/**', 'LICENSES/**', 'benchmarks/**']
   workflow_dispatch:
     inputs:
