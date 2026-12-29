@@ -131,6 +131,39 @@ fi
 mkdir -p "$WORK/prepare-root/crates"
 cp -R "$REPO/horizon/crates/horizon-prepare" "$WORK/prepare-root/crates/horizon-prepare"
 
+# The parity exporter sources (mods/horizon/src/test/java/dev/horizonlab/
+# parity/*.java) are NOT in git: they ship only inside the official Android
+# APK's assets/horizon bundle (Pojarush/build.gradle.kts verifyPrepareBundle).
+# horizon-prepare needs them under --root to hash (exporter_sha256) and to
+# compile the exporters. Stage them from the release APK whose bundle
+# research-lock.json matches the pinned repo lock; fail loudly otherwise.
+echo "== Staging parity exporter sources from the official APK bundle =="
+stage_apk_bundle() {
+    local url="$1" tag="$2"
+    local apk="$WORK/pojarush-$tag.apk" dir="$WORK/apk-$tag"
+    echo "downloading $url"
+    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$apk" || return 1
+    mkdir -p "$dir"
+    unzip -q -o "$apk" -d "$dir" || return 1
+    local bundle="$dir/assets/horizon"
+    [ -f "$bundle/mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java" ] || return 1
+    cmp -s "$bundle/research-lock.json" "$REPO/horizon/research-lock.json" || return 1
+    cp -R "$bundle/mods" "$WORK/prepare-root/mods" || return 1
+    # Precompiled exporter classes: reused when their key matches the staged
+    # sources; harmless when prepare recompiles instead.
+    if [ -f "$bundle/exporters/manifest.json" ]; then
+        cp -R "$bundle/exporters" "$WORK/prepare-root/exporters" || return 1
+    fi
+    echo "bundle staged from Pojarush $tag"
+}
+if ! stage_apk_bundle "https://github.com/WandersTest3/pojarush_test3/releases/download/Pojarush-V3.0.6/Pojarush-3.0.6-arm64-v8a.apk" "3.0.6" \
+    && ! stage_apk_bundle "https://github.com/WandersTest3/pojarush_test3/releases/download/Pojarush-V4.0.0/Pojarush.4.0.0.arm64-v8.apk" "4.0.0"; then
+    echo "::error::no official APK bundle matches the pinned research-lock.json (tried 3.0.6, 4.0.0); bump the pin or the APK list together"
+    exit 1
+fi
+test -f "$WORK/prepare-root/mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java" \
+    || { echo "::error::parity exporter sources missing from prepare root"; exit 1; }
+
 echo "== horizon-prepare --prepare --complete =="
 if ! "$BIN" --prepare --complete \
     --root "$WORK/prepare-root" \
