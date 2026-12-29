@@ -188,7 +188,12 @@ test -f "$RESOURCES/horizon-resources.json" || { echo "preparation produced no h
 
 echo "== pack-facts =="
 "$BIN" pack-facts --resources "$RESOURCES" --out "$OUT"
-"$BIN" --check --output "$RESOURCES"
+# --check needs --root for its research-lock.json (it otherwise searches
+# up from the cwd and exits 2 without finding the pin).
+if ! "$BIN" --check --root "$WORK/prepare-root" --output "$RESOURCES" > "$WORK/check.log" 2>&1; then
+    cat "$WORK/check.log" | while IFS= read -r line; do echo "::error::check: ${line}"; done
+    exit 1
+fi
 
 echo "facts archive: $OUT"
 sha256sum "$OUT" | tee "$OUT.sha256"
