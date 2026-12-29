@@ -60,7 +60,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Permissions") {
+                Section {
                     LabeledContent("Camera", value: permissions.camera.label)
                     Button { Task { await permissions.request(.camera) } } label: {
                         Label("Ask for Access", systemImage: "camera")
@@ -79,6 +79,8 @@ struct SettingsView: View {
                             Label("Open System Settings", systemImage: "gearshape")
                         }
                     }
+                } header: {
+                    Text("Permissions")
                 } footer: {
                     Text("Horizon asks for these the first time it needs them. A permission you denied can be changed in the system's Privacy & Security screen.")
                 }
