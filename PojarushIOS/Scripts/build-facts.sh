@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Generates horizon-facts-26.4.1.zip: the computed tables horizon-prepare
 # needs to assemble a player's resources without Java on the device
-# (upstream docs/prepare-without-java.md). Runs on the macOS CI runner
-# (arm64) with a JDK 25: downloads the pinned Mojang files, runs
+# (upstream docs/prepare-without-java.md). Runs on a Linux or macOS CI
+# runner with a JDK 25: downloads the pinned Mojang files, runs
 # `horizon-prepare --prepare --complete`, then `pack-facts`.
 #
 # Inputs (env):
@@ -14,6 +14,11 @@
 # clone, so the archive always matches the engine the app was built with.
 set -euo pipefail
 trap 'echo "::error::build-facts failed at line $LINENO (exit $?) near: $BASH_COMMAND"' ERR
+
+# sha1sum/sha256sum on Linux; shasum on macOS. Exported for the xargs workers.
+if ! command -v sha1sum >/dev/null 2>&1; then sha1sum() { shasum -a 1 "$@"; }; fi
+if ! command -v sha256sum >/dev/null 2>&1; then sha256sum() { shasum -a 256 "$@"; }; fi
+export -f sha1sum sha256sum 2>/dev/null || true
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IOS_ROOT="$(cd "$HERE/.." && pwd)"
@@ -41,13 +46,17 @@ java_major_now() {
 if ! command -v java >/dev/null 2>&1 || [ "$(java_major_now)" != "$JAVA_MAJOR" ]; then
     echo "== Downloading Temurin JDK $JAVA_MAJOR =="
     mkdir -p "$WORK/jdk"
-    # GitHub macos-15 runners are arm64; fall back to x64 detection anyway.
     ARCH=arm64; [ "$(uname -m)" = "x86_64" ] && ARCH=x64
-    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/mac/$ARCH/jdk/hotspot/normal/eclipse" \
+    case "$(uname -s)" in
+        Linux) JDK_OS=linux ;;
+        Darwin) JDK_OS=mac ;;
+        *) echo "unsupported OS $(uname -s)" >&2; exit 1 ;;
+    esac
+    curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/$JDK_OS/$ARCH/jdk/hotspot/normal/eclipse" \
         -o "$WORK/jdk.tar.gz"
     tar -xzf "$WORK/jdk.tar.gz" -C "$WORK/jdk" --strip-components=1
     export JAVA_HOME="$WORK/jdk"
-elif [ -z "${JAVA_HOME:-}" ]; then
+elif [ -z "${JAVA_HOME:-}" ] && [ "$(uname -s)" = "Darwin" ] && [ -x /usr/libexec/java_home ]; then
     export JAVA_HOME="$(/usr/libexec/java_home -v "$JAVA_MAJOR" 2>/dev/null || true)"
 fi
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -57,11 +66,11 @@ echo "Java: $(java -version 2>&1 | head -1) (JAVA_HOME=$JAVA_HOME)"
 fetch() {
     # $1 url, $2 dest, $3 sha1
     mkdir -p "$(dirname "$2")"
-    if [ -f "$2" ] && [ "$(shasum -a 1 "$2" | awk '{print $1}')" = "$3" ]; then
+    if [ -f "$2" ] && [ "$(sha1sum "$2" | awk '{print $1}')" = "$3" ]; then
         return 0
     fi
     curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$1" -o "$2.tmp" || { echo "::error::download failed: $1"; exit 1; }
-    got="$(shasum -a 1 "$2.tmp" | awk '{print $1}')"
+    got="$(sha1sum "$2.tmp" | awk '{print $1}')"
     [ "$got" = "$3" ] || { echo "sha1 mismatch for $1: $got != $3" >&2; exit 1; }
     mv "$2.tmp" "$2"
 }
@@ -106,7 +115,7 @@ wc -l < "$WORK/assets.txt" | xargs echo "asset objects:"
 # Parallel fetch, 8 at a time; each line: url sha1 dest.
 if ! cat "$WORK/assets.txt" | xargs -P 8 -n 3 bash -c '
     dest="$3"; dir="$(dirname "$dest")"; mkdir -p "$dir"
-    [ -f "$dest" ] && [ "$(shasum -a 1 "$dest" | awk "{print \$1}")" = "$2" ] && exit 0
+    [ -f "$dest" ] && [ "$(sha1sum "$dest" | awk "{print \$1}")" = "$2" ] && exit 0
     curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$1" -o "$dest.tmp" && mv "$dest.tmp" "$dest"
 ' _; then
     echo "::error::asset objects download failed"
@@ -182,5 +191,5 @@ echo "== pack-facts =="
 "$BIN" --check --output "$RESOURCES"
 
 echo "facts archive: $OUT"
-shasum -a 256 "$OUT" | tee "$OUT.sha256"
+sha256sum "$OUT" | tee "$OUT.sha256"
 ls -lh "$OUT"
