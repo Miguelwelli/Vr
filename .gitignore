@@ -1,0 +1,20 @@
+# Node / servidor
+node_modules/
+data/state.json
+
+# Android / Gradle
+.gradle/
+android-tv/.gradle/
+android-tv/local.properties
+android-tv/app/build/
+android-tv/build/
+android-tv/gradle/wrapper/
+android-tv/gradlew
+android-tv/gradlew.bat
+*.apk
+*.aab
+
+# Sistema / editores
+.DS_Store
+.idea/
+*.iml

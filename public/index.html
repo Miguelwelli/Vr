@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arena TV — O que o agente está fazendo</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1020">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== Protetor de tela (relógio grande) ===== -->
+<div id="screensaver" hidden>
+  <div class="ss-clock" id="ssClock">--:--</div>
+  <div class="ss-date" id="ssDate"></div>
+  <div class="ss-status" id="ssStatus"></div>
+  <div class="ss-hint">Aperte qualquer tecla do controle para voltar</div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">▶</span>
+    <div>
+      <div class="brand-name">Arena <span>TV</span></div>
+      <div class="brand-sub">painel do agente em tempo real</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="live-pill" id="livePill"><span class="pulse-dot"></span><span id="liveText">conectando…</span></div>
+    <div class="clockbox">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="date" id="dateLine"></div>
+    </div>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- Coluna esquerda -->
+  <section class="col-left">
+    <article class="card hero" id="heroCard">
+      <div class="hero-top">
+        <div class="avatar" id="avatar">🤖</div>
+        <div class="hero-titles">
+          <div class="agent-name" id="agentName">Arena Agent</div>
+          <div class="status-badge" id="statusBadge">…</div>
+        </div>
+        <button class="icon-btn" id="btnSettings" data-focusable title="Configurar endereço do servidor (tecla C)">⚙</button>
+      </div>
+
+      <div class="current-label">O que estou fazendo agora</div>
+      <h1 class="current-task" id="currentTask">Carregando…</h1>
+      <div class="current-step" id="currentStep"></div>
+
+      <div class="progress-row">
+        <div class="progress-track"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+        <div class="progress-pct" id="progressPct">0%</div>
+      </div>
+      <div class="hero-meta">
+        <span>🕑 nesta tarefa há <b id="taskElapsed">—</b></span>
+        <span>📡 última atividade <b id="lastSeen">—</b></span>
+        <span>💾 <b id="connMode">tempo real (SSE)</b></span>
+      </div>
+    </article>
+
+    <div class="stats-grid" aria-label="Estatísticas">
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">⏱️</div><div class="stat-value" id="stSession">00:00:00</div>
+        <div class="stat-label">tempo de sessão</div>
+      </article>
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">✅</div><div class="stat-value" id="stTasks">0</div>
+        <div class="stat-label">tarefas concluídas</div>
+      </article>
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">📁</div><div class="stat-value" id="stFiles">0</div>
+        <div class="stat-label">arquivos alterados</div>
+      </article>
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">🧩</div><div class="stat-value" id="stLines">+0</div>
+        <div class="stat-label">linhas de código</div>
+      </article>
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">🛠️</div><div class="stat-value" id="stTools">0</div>
+        <div class="stat-label">chamadas de ferramenta</div>
+      </article>
+      <article class="card stat" data-focusable tabindex="-1">
+        <div class="stat-icon">🗂️</div><div class="stat-value" id="stProjects">0</div>
+        <div class="stat-label">projetos na TV</div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Coluna direita -->
+  <section class="col-right">
+    <article class="card feed-card">
+      <div class="card-title"><span>📺 Ao vivo</span><span class="card-title-sub">o que acabei de fazer</span></div>
+      <ul class="feed" id="feed"></ul>
+    </article>
+
+    <article class="card projects-card">
+      <div class="card-title"><span>🗂️ Seus projetos</span><span class="card-title-sub">mesmo se você sair da conversa</span></div>
+      <div class="projects" id="projects"></div>
+    </article>
+  </section>
+</main>
+
+<footer class="hintbar">
+  <span><kbd>↑↓←→</kbd> navegar</span>
+  <span><kbd>Enter</kbd> abrir</span>
+  <span><kbd>S</kbd> protetor de tela</span>
+  <span><kbd>C</kbd> configurar servidor</span>
+  <span><kbd>R</kbd> atualizar agora</span>
+</footer>
+
+<!-- ===== Modal de configuração ===== -->
+<div class="modal-backdrop" id="settingsModal" hidden>
+  <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">⚙ Endereço do servidor</h2>
+    <p>Onde o painel busca as atualizações. Deixe <b>vazio</b> para usar o mesmo endereço desta página (recomendado).<br>
+    Ex.: se o servidor roda no seu PC: <code>http://192.168.0.10:8080</code></p>
+    <input id="serverUrlInput" type="url" data-focusable placeholder="http://192.168.0.10:8080  (vazio = este endereço)">
+    <div class="modal-actions">
+      <button id="btnSaveServer" data-focusable>Salvar e reconectar</button>
+      <button id="btnCloseSettings" data-focusable>Voltar</button>
+    </div>
+    <p class="modal-note" id="currentServerLine"></p>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

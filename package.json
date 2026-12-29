@@ -1,0 +1,13 @@
+{
+  "name": "arena-tv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arena TV — painel para TV Box ver em tempo real o que o agente está fazendo nos seus projetos, com estatísticas ao vivo. Servidor + painel web + APK Android TV de exemplo.",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server/server.js",
+    "simulate": "node server/server.js --simulate",
+    "status": "node scripts/agent-status.js",
+    "demo": "node scripts/simulate.js"
+  }
+}

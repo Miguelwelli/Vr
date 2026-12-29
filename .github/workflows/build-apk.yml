@@ -1,0 +1,60 @@
+name: Build APK da Arena TV
+
+# Gera o APK de debug a cada push que mexe no app Android (ou manualmente
+# em Actions → Build APK da Arena TV → Run workflow).
+# O APK fica disponível em "Artifacts" na página do workflow, por 30 dias.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android-tv/**"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+    paths:
+      - "android-tv/**"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar Android SDK (API 34)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Instalar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Gerar o Gradle Wrapper (não fica no repo de propósito)
+        working-directory: android-tv
+        run: gradle wrapper --gradle-version 8.7 --distribution-type bin
+
+      - name: Compilar o APK de debug
+        working-directory: android-tv
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Publicar o APK como artifact para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArenaTV-APK-debug
+          path: android-tv/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Resumo
+        run: |
+          echo "✅ APK pronto! Baixe o artifact **ArenaTV-APK-debug** nesta execução do workflow."
+          echo "Instale na TV Box (pendrive ou app de envio como Send files to TV)"
+          echo "e aponte o app para o servidor: http://IP-DO-PC:8080/"
