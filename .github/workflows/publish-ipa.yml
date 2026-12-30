@@ -9,8 +9,6 @@ name: Publish IPA release
 on:
   push:
     branches: ['arena/**']
-    paths:
-      - '.github/workflows/publish-ipa.yml'
   workflow_dispatch:
 
 permissions:
@@ -86,6 +84,11 @@ jobs:
             echo "::notice::release $tag already exists; nothing to publish"
             exit 0
           fi
+          if unzip -l "$ipa" | grep -q "_CodeSignature"; then
+            signature="signed (Apple developer certificate)"
+          else
+            signature="unsigned"
+          fi
           printf '%s\n' \
             "## Horizon for iPhone and iPad — camera & gyroscope permissions" \
             "" \
@@ -93,12 +96,22 @@ jobs:
             "- File: $(basename "$ipa")" \
             "- Size: $size bytes" \
             "- SHA-256: \`$checksum\`" \
+            "- Signature: $signature" \
             "- Camera permission (NSCameraUsageDescription): present — \"$camera\"" \
-            "- Gyroscope permission (NSMotionUsageDescription): present — \"$motion\"" \
-            "" \
-            "Unsigned build. Install it with AltStore, SideStore or TrollStore, or sign" \
-            "it with your own Apple developer certificate (development or ad-hoc)" \
-            "before installing on a device." > release-notes.md || fail "could not write the release notes"
+            "- Gyroscope permission (NSMotionUsageDescription): present — \"$motion\"" > release-notes.md \
+            || fail "could not write the release notes"
+          if [ "$signature" = "unsigned" ]; then
+            printf '%s\n' \
+              "" \
+              "Unsigned build. Install it with AltStore, SideStore or TrollStore, or sign" \
+              "it with your own Apple developer certificate (development or ad-hoc)" \
+              "before installing on a device." >> release-notes.md
+          else
+            printf '%s\n' \
+              "" \
+              "Signed build. Install it directly on the devices covered by the" \
+              "provisioning profile used to sign it." >> release-notes.md
+          fi
           gh release create "$tag" \
             --title "Horizon iOS — camera & gyroscope ($tag)" \
             --notes-file release-notes.md \

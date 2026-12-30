@@ -61,6 +61,38 @@ jobs:
         run: bash tools/ci/ios-toolchain.sh
       - name: Install xcodegen
         run: command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+      - name: Check whether signing secrets are configured
+        env:
+          CERT: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+        run: |
+          if [ -n "$CERT" ]; then echo "HAS_SIGNING=true" >> "$GITHUB_ENV"; else echo "HAS_SIGNING=false" >> "$GITHUB_ENV"; fi
+          echo "signing configured: $HAS_SIGNING"
+      - name: Import signing certificate (only when secrets exist)
+        if: env.HAS_SIGNING == 'true'
+        env:
+          CERT_P12: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -s "$KEYCHAIN" "$(security default-keychain -d user)"
+          mkdir -p "$RUNNER_TEMP/profiles"
+          echo "$PROFILE_B64" | base64 --decode > "$RUNNER_TEMP/profiles/app.mobileprovision"
+          PROFILE_UUID="$(security cms -D -i "$RUNNER_TEMP/profiles/app.mobileprovision" | plutil -extract UUID xml1 -o - - | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p' | head -1)"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          PROFILE="$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          cp "$RUNNER_TEMP/profiles/app.mobileprovision" "$PROFILE"
+          echo "PROVISIONING_PROFILE_PATH=$PROFILE" >> "$GITHUB_ENV"
+          CERT_NAME="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"[0-9A-F ]* \([^"]*\)".*/\1/p' | head -1)"
+          echo "SIGNING_IDENTITY=$CERT_NAME" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -77,12 +109,27 @@ jobs:
         # uses the same flags, so HORIZON_GAME_PREBUILT below finds this build.
         run: cargo build --release --locked --target "$IOS_TARGET" -p horizon-official --no-default-features --features audio,horizon-extras
       - name: Bundle it
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           ( cd packaging/ios && xcodegen generate )
+          if [ "${HAS_SIGNING:-false}" = "true" ]; then
+            signing_args=(
+              CODE_SIGNING_ALLOWED=YES
+              CODE_SIGN_IDENTITY="$SIGNING_IDENTITY"
+              CODE_SIGNING_REQUIRED=YES
+              DEVELOPMENT_TEAM="${APPLE_TEAM_ID:-}"
+              PROVISIONING_PROFILE="${PROVISIONING_PROFILE_PATH:-}"
+            )
+            echo "::notice::Building a signed .ipa with $SIGNING_IDENTITY"
+          else
+            signing_args=(CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO)
+            echo "::notice::Building an unsigned .ipa (no signing secrets configured)"
+          fi
           HORIZON_GAME_PREBUILT=1 xcodebuild -project packaging/ios/HorizonIOS.xcodeproj \
             -target HorizonGame -configuration Release -sdk iphoneos -arch arm64 \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO \
+            "${signing_args[@]}" \
             DEBUG_INFORMATION_FORMAT=dwarf \
             CONFIGURATION_BUILD_DIR="$PWD/build-ios" \
             build > xcode-game-build.log 2>&1 || {
