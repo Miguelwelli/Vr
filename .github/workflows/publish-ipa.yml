@@ -33,12 +33,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          branch="${{ github.ref_name }}"
           run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
-            --jq --arg branch "${{ github.ref_name }}" \
-            '.workflow_runs[] | select(.name == "ios" and .conclusion == "success" and .head_branch == $branch) | .id' \
-            | head -1)
-          test -n "$run_id" || { echo "::error::no successful ios build found on ${{ github.ref_name }}"; exit 1; }
-          run_number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_number')
+            --jq ".workflow_runs[] | select(.name == \"ios\" and .conclusion == \"success\" and .head_branch == \"$branch\") | .id" \
+            | head -1) || { echo "::error::could not list workflow runs"; exit 1; }
+          test -n "$run_id" || { echo "::error::no successful ios build found on $branch"; exit 1; }
+          run_number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_number') \
+            || { echo "::error::could not read run $run_id"; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "run_number=$run_number" >> "$GITHUB_OUTPUT"
 
