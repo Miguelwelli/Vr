@@ -36,7 +36,7 @@ jobs:
           branch="${{ github.ref_name }}"
           run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
             --jq ".workflow_runs[] | select(.name == \"ios\" and .conclusion == \"success\" and .head_branch == \"$branch\") | .id" \
-            | head -1) || { echo "::error::could not list workflow runs"; exit 1; }
+            | awk 'NR == 1') || { echo "::error::could not list workflow runs"; exit 1; }
           test -n "$run_id" || { echo "::error::no successful ios build found on $branch"; exit 1; }
           run_number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_number') \
             || { echo "::error::could not read run $run_id"; exit 1; }
@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
 
-          ipa=$(find ipa-artifact -name "*.ipa" | head -1) || fail "could not look for the .ipa"
+          ipa=$(find ipa-artifact -name "*.ipa" -print -quit) || fail "could not look for the .ipa"
           test -n "$ipa" || fail "the artifact holds no .ipa"
           size=$(stat -c%s "$ipa") || fail "could not read the .ipa size"
           checksum=$(sha256sum "$ipa" | cut -d' ' -f1) || fail "could not checksum the .ipa"
@@ -66,7 +66,7 @@ jobs:
           tmp=$(mktemp -d) || fail "could not make a temp directory"
           trap 'rm -rf "$tmp"' EXIT
           unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp" || fail "could not unzip the app Info.plist"
-          plist=$(find "$tmp" -name Info.plist | head -1) || fail "no Info.plist in the .ipa"
+          plist=$(find "$tmp" -name Info.plist -print -quit) || fail "no Info.plist in the .ipa"
           test -n "$plist" || fail "no Info.plist in the .ipa"
           read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", ""), i.get("NSMotionUsageDescription", ""))' "$plist")" \
             || fail "could not read the permission strings"
