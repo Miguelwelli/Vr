@@ -108,9 +108,9 @@ jobs:
         # The defaults minus `controllers` (GameController reads pads), with `audio`: project.yml's Cargo phase
         # uses the same flags, so HORIZON_GAME_PREBUILT below finds this build.
         run: |
-          if ! cargo build --release --locked --target "$IOS_TARGET" -p horizon-official --no-default-features --features audio,horizon-extras > build-cargo.log 2>&1; then
-            echo "::error::cargo build failed. Error lines (message + location) from build-cargo.log:"
-            { grep -nE "error[:\[]|--> |panicked at|expected|cannot find|the lock|forbid|deny" build-cargo.log | head -80; echo "--- last 40 lines ---"; tail -40 build-cargo.log; } | sed 's/^/::error::/'
+          if ! cargo build --release --locked -j 2 --target "$IOS_TARGET" -p horizon-official --no-default-features --features audio,horizon-extras > build-cargo.log 2>&1; then
+            echo "::error::cargo build failed. Last lines + memory from build-cargo.log:"
+            { echo "--- last 30 lines ---"; tail -30 build-cargo.log; echo "--- memory ---"; (sysctl -n hw.memsize 2>/dev/null || free -m 2>/dev/null || echo "no mem probe"); } | sed 's/^/::error::/'
             exit 1
           fi
       - name: Bundle it
