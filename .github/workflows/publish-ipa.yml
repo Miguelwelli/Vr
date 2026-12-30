@@ -48,7 +48,7 @@ jobs:
         with:
           run-id: ${{ steps.run.outputs.run_id }}
           merge-multiple: false
-          if-no-files-found: error
+          github-token: ${{ github.token }}
           path: ipa-artifact
 
       - name: Verify the IPA and publish the release
