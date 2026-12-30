@@ -109,8 +109,8 @@ jobs:
         # uses the same flags, so HORIZON_GAME_PREBUILT below finds this build.
         run: |
           if ! cargo build --release --locked --target "$IOS_TARGET" -p horizon-official --no-default-features --features audio,horizon-extras > build-cargo.log 2>&1; then
-            echo "::error::cargo build failed; error lines from build-cargo.log:"
-            { grep -nE "error\[|^error:|--> |panicked at|cannot find|expected|the lock" build-cargo.log | head -30; echo ---; tail -30 build-cargo.log; } | sed 's/^/::error::/'
+            echo "::error::cargo build failed. Error lines (message + location) from build-cargo.log:"
+            { grep -nE "error[:\[]|--> |panicked at|expected|cannot find|the lock|forbid|deny" build-cargo.log | head -80; echo "--- last 40 lines ---"; tail -40 build-cargo.log; } | sed 's/^/::error::/'
             exit 1
           fi
       - name: Bundle it

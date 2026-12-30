@@ -5,7 +5,7 @@ mod boot_trace;
 
 // Boot tracing is checkpoint-only: one line per startup stage to
 // Documents/horizon-boot.txt, so a pre-log exit is visible on iOS.
-// (diagnostic build: the cargo build step now reports any compile error).
+// (diagnostic build: the cargo build step now reports the full compile error).
 /// The game identity marker for launcher imports, retained by `main`.
 static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GAME_IDENTITY;
 
