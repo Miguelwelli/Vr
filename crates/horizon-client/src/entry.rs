@@ -144,14 +144,17 @@ pub fn start<G>(
     // `android_main` already moved into the app's files folder.
     #[cfg(target_os = "android")]
     let documents = std::env::current_dir().unwrap_or_default();
+    boot_trace::checkpoint("start: sandbox ready");
 
     // The platform's features the dedicated server loads from server.toml, through the engine's hooks.
+    boot_trace::checkpoint("start: before hooks");
     horizon_chat_filter::install();
     horizon_look::give();
     // OptiFine's and Polytone's pack formats (platform, docs/layers.md), before any pack loads.
     horizon_client::pack_formats::install();
     // The controller glyphs' pictures: Horizon's own art, until a platform crate registers its own.
     horizon_client::pad_glyph::install();
+    boot_trace::checkpoint("start: hooks done");
     // horizon-extras (docs/forking.md): without the feature, no Horizon Settings or Mods page.
     if !cfg!(feature = "horizon-extras") {
         horizon_client::options_ui::HORIZON_EXTRAS
@@ -164,10 +167,12 @@ pub fn start<G>(
     // then the Horizon parts still in this crate; none registers after this point.
     game::player_hooks::register();
     horizon_hooks::engine::seal();
+    boot_trace::checkpoint("start: engine sealed");
     // The text crates ship (`horizon_hooks::lang`), loaded with the game's own languages.
     horizon_client::lang::install_crate_files(horizon_hooks::lang::engine::all());
     horizon_client::spans::startup::init(std::time::Instant::now());
     logging::set_game_home(launch.context.home.clone());
+    boot_trace::checkpoint("start: before logging");
     // The dedicated server logs in its own folder, as vanilla's does; the game in its home.
     let (home, side, thread) = if launch
         .rest
@@ -189,6 +194,7 @@ pub fn start<G>(
         logging::player_dir_override().unwrap_or(home.as_path()),
         thread,
     );
+    boot_trace::checkpoint("start: logging ready");
     // The log's first line names the build, so a bug report that carries the log says which one it was.
     log::info!("Horizon {}", crash::version());
     // Mods' startup bars and lines (`RegistrationContext::progress`), before they register.

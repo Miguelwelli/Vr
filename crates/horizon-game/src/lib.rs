@@ -18,6 +18,8 @@
 //! The platform's own parts register here, in [`main`], as they leave the engine (layer plan M6).
 #![forbid(unsafe_code)]
 
+mod boot_trace;
+
 /// Identifies an executable as the game for launcher imports, without an API version or build id.
 pub const GAME_IDENTITY: [u8; horizon_mod_package::game_identity::MARK.len()] =
     horizon_mod_package::game_identity::MARK;
@@ -26,11 +28,16 @@ pub const GAME_IDENTITY: [u8; horizon_mod_package::game_identity::MARK.len()] =
 /// (`horizon_platform::hooks::register`) before calling it.
 pub fn main() {
     horizon_guest_stack::prepare_main();
+    boot_trace::checkpoint("game: stack prepared");
     horizon_mod_host::exit_if_compile_child();
+    boot_trace::checkpoint("game: before prepare");
     let startup = horizon_client::entry::prepare();
+    boot_trace::checkpoint("game: prepare done");
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);
+    boot_trace::checkpoint("game: before main_with");
     horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
+    boot_trace::checkpoint("game: main_with returned");
 }
 
 /// Establish the executable main thread stack before initialization.

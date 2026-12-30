@@ -2,6 +2,8 @@
 //! The platform prepares the engine, loads mods here, then makes one engine start call.
 #![deny(unsafe_code)]
 
+mod boot_trace;
+
 #[allow(unsafe_code)]
 mod native_libraries;
 pub use native_libraries::{GAME_BUILD_ID, RUSTC_VERSION, main};
