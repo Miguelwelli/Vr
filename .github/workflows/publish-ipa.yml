@@ -73,12 +73,19 @@ jobs:
           unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp" || fail "could not unzip the app Info.plist"
           plist=$(find "$tmp" -name Info.plist -print -quit) || fail "no Info.plist in the .ipa"
           test -n "$plist" || fail "no Info.plist in the .ipa"
-          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", ""), i.get("NSMotionUsageDescription", ""))' "$plist")" \
+          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", "") + "|@|" + i.get("NSMotionUsageDescription", ""))' "$plist")" \
             || fail "could not read the permission strings"
+          # The strings contain spaces, so they were separated by a rare delimiter above.
+          camera="${camera%%|@|*}"
+          motion="${motion#*|@|}"
           test -n "$camera" || fail "NSCameraUsageDescription missing from the app Info.plist"
           test -n "$motion" || fail "NSMotionUsageDescription missing from the app Info.plist"
 
           tag="horizon-ios-$(date -u +%Y%m%d)-run${{ steps.run.outputs.run_id }}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::release $tag already exists; nothing to publish"
+            exit 0
+          fi
           printf '%s\n' \
             "## Horizon for iPhone and iPad — camera & gyroscope permissions" \
             "" \
