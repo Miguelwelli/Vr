@@ -1814,6 +1814,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "horizon-boot-trace"
+version = "0.1.0"
+
+[[package]]
 name = "horizon-bots"
 version = "0.1.0"
 dependencies = [
@@ -1850,6 +1854,7 @@ dependencies = [
  "horizon-anticheat",
  "horizon-assets",
  "horizon-bench",
+ "horizon-boot-trace",
  "horizon-chat-filter",
  "horizon-client-core",
  "horizon-client-gameplay",
@@ -2189,6 +2194,7 @@ dependencies = [
 name = "horizon-game"
 version = "0.1.0"
 dependencies = [
+ "horizon-boot-trace",
  "horizon-client",
  "horizon-core",
  "horizon-guest-stack",
@@ -2422,6 +2428,7 @@ dependencies = [
 name = "horizon-mod-host"
 version = "0.1.0"
 dependencies = [
+ "horizon-boot-trace",
  "horizon-client",
  "horizon-engine-slots",
  "horizon-guest-stack",
@@ -2636,6 +2643,7 @@ name = "horizon-official"
 version = "0.1.0"
 dependencies = [
  "horizon-addresses",
+ "horizon-boot-trace",
  "horizon-discord",
  "horizon-friends",
  "horizon-game",
