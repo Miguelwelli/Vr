@@ -121,3 +121,7 @@ final class DevicePermissions: ObservableObject {
         }
     }
 }
+
+// The iOS build workflow signs the app bundle with the repository's Apple
+// developer certificate when the signing secrets are configured, so the
+// delivered .ipa installs directly on the covered devices.
