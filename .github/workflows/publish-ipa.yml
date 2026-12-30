@@ -1,0 +1,89 @@
+name: Publish IPA release
+
+# Delivers the .ipa from the latest successful `ios` build as a GitHub Release:
+# the build workflow uploads `Horizon-game-unsigned.ipa` as an artifact, and this
+# one picks it up, checks that the camera and gyroscope permission strings are
+# inside the app bundle, and attaches the .ipa (with its checksum) to a release.
+# The .ipa itself is unsigned, as the build workflow produces it.
+
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - '.github/workflows/publish-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Find the latest successful iOS build
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq --arg branch "${{ github.ref_name }}" \
+            '.workflow_runs[] | select(.name == "ios" and .conclusion == "success" and .head_branch == $branch) | .id' \
+            | head -1)
+          test -n "$run_id" || { echo "::error::no successful ios build found on ${{ github.ref_name }}"; exit 1; }
+          run_number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_number')
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run_number=$run_number" >> "$GITHUB_OUTPUT"
+
+      - name: Download the IPA artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          run-id: ${{ steps.run.outputs.run_id }}
+          merge-multiple: false
+          path: ipa-artifact
+
+      - name: Verify the IPA and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ipa=$(find ipa-artifact -name "*.ipa" | head -1)
+          test -n "$ipa" || { echo "::error::the artifact holds no .ipa"; exit 1; }
+          size=$(stat -c%s "$ipa")
+          checksum=$(sha256sum "$ipa" | cut -d' ' -f1)
+
+          # The permission strings must be in the app bundle's own Info.plist.
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp"
+          plist=$(find "$tmp" -name Info.plist | head -1)
+          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", ""), i.get("NSMotionUsageDescription", ""))' "$plist")"
+          test -n "$camera" || { echo "::error::NSCameraUsageDescription missing from the app Info.plist"; exit 1; }
+          test -n "$motion" || { echo "::error::NSMotionUsageDescription missing from the app Info.plist"; exit 1; }
+
+          tag="horizon-ios-$(date -u +%Y%m%d)-run${{ steps.run.outputs.run_id }}"
+          printf '%s\n' \
+            "## Horizon for iPhone and iPad — camera & gyroscope permissions" \
+            "" \
+            "- Build: ios workflow run #${{ steps.run.outputs.run_number }} (${{ github.sha }})" \
+            "- File: $(basename "$ipa")" \
+            "- Size: $size bytes" \
+            "- SHA-256: \`$checksum\`" \
+            "- Camera permission (NSCameraUsageDescription): present — \"$camera\"" \
+            "- Gyroscope permission (NSMotionUsageDescription): present — \"$motion\"" \
+            "" \
+            "Unsigned build. Install it with AltStore, SideStore or TrollStore, or sign" \
+            "it with your own Apple developer certificate (development or ad-hoc)" \
+            "before installing on a device." > release-notes.md
+          gh release create "$tag" \
+            --title "Horizon iOS — camera & gyroscope ($tag)" \
+            --notes-file release-notes.md \
+            "$ipa"
+          echo "::notice::Published $tag: $(basename "$ipa") ($size bytes, sha256 $checksum)"

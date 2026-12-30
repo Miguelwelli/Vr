@@ -5,7 +5,7 @@ name: ios
 on:
   push:
     branches: [main, "arena/**"]
-    paths-ignore: ['**.md', 'docs/**', 'roadmap/**', 'LICENSES/**', 'benchmarks/**']
+    paths-ignore: ['**.md', 'docs/**', 'roadmap/**', 'LICENSES/**', 'benchmarks/**', ".github/**"]
   workflow_dispatch:
     inputs:
       publish_release:
