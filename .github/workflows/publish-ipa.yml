@@ -71,11 +71,11 @@ jobs:
           unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp" || fail "could not unzip the app Info.plist"
           plist=$(find "$tmp" -name Info.plist -print -quit) || fail "no Info.plist in the .ipa"
           test -n "$plist" || fail "no Info.plist in the .ipa"
-          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", "") + "|@|" + i.get("NSMotionUsageDescription", ""))' "$plist")" \
+          line=$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", "") + "|@|" + i.get("NSMotionUsageDescription", ""))' "$plist") \
             || fail "could not read the permission strings"
           # The strings contain spaces, so they were separated by a rare delimiter above.
-          camera="${camera%%|@|*}"
-          motion="${motion#*|@|}"
+          camera="${line%%|@|*}"
+          motion="${line#*|@|}"
           test -n "$camera" || fail "NSCameraUsageDescription missing from the app Info.plist"
           test -n "$motion" || fail "NSMotionUsageDescription missing from the app Info.plist"
 
