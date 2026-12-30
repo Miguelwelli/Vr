@@ -5,6 +5,8 @@ name: Publish IPA release
 # one picks it up, checks that the camera and gyroscope permission strings are
 # inside the app bundle, and attaches the .ipa (with its checksum) to a release.
 # The .ipa itself is unsigned, as the build workflow produces it.
+# Re-trigger note: this file's comments are safe to touch; ios.yml ignores .github/**,
+# so a change here reruns the publish without rebuilding the ipa.
 
 on:
   push:
