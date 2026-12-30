@@ -26,17 +26,19 @@ pub const GAME_IDENTITY: [u8; horizon_mod_package::game_identity::MARK.len()] =
 /// (`horizon_platform::hooks::register`) before calling it.
 pub fn main() {
     horizon_guest_stack::prepare_main();
-    horizon_boot_trace::checkpoint("game::main: stack prepared");
+    boot_trace::checkpoint("game::main: stack prepared");
     horizon_mod_host::exit_if_compile_child();
-    horizon_boot_trace::checkpoint("game::main: before prepare");
+    boot_trace::checkpoint("game::main: before prepare");
     let startup = horizon_client::entry::prepare();
-    horizon_boot_trace::checkpoint("game::main: prepare done");
+    boot_trace::checkpoint("game::main: prepare done");
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);
-    horizon_boot_trace::checkpoint("game::main: before main_with");
+    boot_trace::checkpoint("game::main: before main_with");
     horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
-    horizon_boot_trace::checkpoint("game::main: main_with returned");
+    boot_trace::checkpoint("game::main: main_with returned");
 }
 
 /// Establish the executable main thread stack before initialization.
+mod boot_trace;
+
 pub use horizon_guest_stack::prepare_main as prepare_main_stack;
