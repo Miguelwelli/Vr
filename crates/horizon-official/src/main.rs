@@ -5,7 +5,7 @@ mod boot_trace;
 
 // Boot tracing is checkpoint-only: one line per startup stage to
 // Documents/horizon-boot.txt, so a pre-log exit is visible on iOS.
-// (diagnostic build: cargo build runs -j 1 to stay under the runner memory limit).
+// (cargo build runs -j 1 to stay under the runner memory limit on a cold cache).
 /// The game identity marker for launcher imports, retained by `main`.
 static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GAME_IDENTITY;
 
