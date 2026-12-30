@@ -114,3 +114,21 @@ How Horizon is run (the council, theme groups and their leads, the Horizon Team,
 This fork builds on [Horizon](https://github.com/horizon-rust/horizon), created by **Ludovic Marie** and the Horizon contributors. The iOS/iPadOS port is developed in [Kelly-Inc/horizon-ios](https://github.com/Kelly-Inc/horizon-ios) by its maintainers and contributors.
 
 Original project code is licensed under [MIT](LICENSE). Dependencies retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Horizon iOS — builds (camera & gyroscope permissions)
+
+This branch carries the Horizon iOS port with camera and gyroscope/motion
+permissions (`NSCameraUsageDescription` and `NSMotionUsageDescription` in the
+app bundle, requested by the launcher).
+
+- `.github/workflows/ios.yml` — builds `Horizon-game-unsigned.ipa` (Rust engine
+  cross-compiled for aarch64-apple-ios + SwiftUI launcher) and uploads it as an
+  artifact. When the Apple signing secrets are configured
+  (`IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`,
+  `IOS_PROVISIONING_PROFILE_BASE64`, variable `APPLE_TEAM_ID`) the build is
+  signed instead.
+- `.github/workflows/publish-ipa.yml` — takes the latest successful build's
+  artifact, verifies the permission strings inside the app bundle, and publishes
+  the .ipa (with checksum) as a GitHub Release.
+
+Unsigned builds are installed with AltStore, SideStore or TrollStore.
