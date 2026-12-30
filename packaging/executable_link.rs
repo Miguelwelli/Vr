@@ -8,6 +8,10 @@ pub fn arguments(target_os: &str, target_env: &str) -> Vec<String> {
         ("windows", "msvc") => vec![format!("/STACK:{bytes}")],
         ("windows", _) => vec![format!("-Wl,--stack,{bytes}")],
         ("macos", _) => vec![format!("-Wl,-stack_size,{bytes:#x}")],
+        // ld64, the linker for iOS too, sizes the main thread's stack with the same flag.
+        // Without it the main thread keeps iOS's default (~1 MiB) and the game's
+        // `prepare_main_stack()` refuses to start before it creates any file.
+        ("ios", _) => vec![format!("-Wl,-stack_size,{bytes:#x}")],
         _ => Vec::new(),
     }
 }
