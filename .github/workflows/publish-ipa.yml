@@ -48,6 +48,7 @@ jobs:
         with:
           run-id: ${{ steps.run.outputs.run_id }}
           merge-multiple: false
+          if-no-files-found: error
           path: ipa-artifact
 
       - name: Verify the IPA and publish the release
@@ -57,7 +58,11 @@ jobs:
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
 
-          ipa=$(find ipa-artifact -name "*.ipa" -print -quit) || fail "could not look for the .ipa"
+          ipa=$(find ipa-artifact -name "*.ipa" -print -quit) || {
+            echo "::error::could not look for the .ipa"
+            { ls -la ipa-artifact 2>&1; find ipa-artifact -maxdepth 3 2>&1; } | sed 's/^/::error::/' | head -15
+            exit 1
+          }
           test -n "$ipa" || fail "the artifact holds no .ipa"
           size=$(stat -c%s "$ipa") || fail "could not read the .ipa size"
           checksum=$(sha256sum "$ipa" | cut -d' ' -f1) || fail "could not checksum the .ipa"
