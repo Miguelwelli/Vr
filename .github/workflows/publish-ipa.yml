@@ -55,19 +55,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ipa=$(find ipa-artifact -name "*.ipa" | head -1)
-          test -n "$ipa" || { echo "::error::the artifact holds no .ipa"; exit 1; }
-          size=$(stat -c%s "$ipa")
-          checksum=$(sha256sum "$ipa" | cut -d' ' -f1)
+          fail() { echo "::error::$1"; exit 1; }
+
+          ipa=$(find ipa-artifact -name "*.ipa" | head -1) || fail "could not look for the .ipa"
+          test -n "$ipa" || fail "the artifact holds no .ipa"
+          size=$(stat -c%s "$ipa") || fail "could not read the .ipa size"
+          checksum=$(sha256sum "$ipa" | cut -d' ' -f1) || fail "could not checksum the .ipa"
 
           # The permission strings must be in the app bundle's own Info.plist.
-          tmp=$(mktemp -d)
+          tmp=$(mktemp -d) || fail "could not make a temp directory"
           trap 'rm -rf "$tmp"' EXIT
-          unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp"
-          plist=$(find "$tmp" -name Info.plist | head -1)
-          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", ""), i.get("NSMotionUsageDescription", ""))' "$plist")"
-          test -n "$camera" || { echo "::error::NSCameraUsageDescription missing from the app Info.plist"; exit 1; }
-          test -n "$motion" || { echo "::error::NSMotionUsageDescription missing from the app Info.plist"; exit 1; }
+          unzip -q -o "$ipa" "Payload/*.app/Info.plist" -d "$tmp" || fail "could not unzip the app Info.plist"
+          plist=$(find "$tmp" -name Info.plist | head -1) || fail "no Info.plist in the .ipa"
+          test -n "$plist" || fail "no Info.plist in the .ipa"
+          read -r camera motion <<<"$(python3 -c 'import sys, plistlib; i = plistlib.load(open(sys.argv[1], "rb")); print(i.get("NSCameraUsageDescription", ""), i.get("NSMotionUsageDescription", ""))' "$plist")" \
+            || fail "could not read the permission strings"
+          test -n "$camera" || fail "NSCameraUsageDescription missing from the app Info.plist"
+          test -n "$motion" || fail "NSMotionUsageDescription missing from the app Info.plist"
 
           tag="horizon-ios-$(date -u +%Y%m%d)-run${{ steps.run.outputs.run_id }}"
           printf '%s\n' \
@@ -82,9 +86,9 @@ jobs:
             "" \
             "Unsigned build. Install it with AltStore, SideStore or TrollStore, or sign" \
             "it with your own Apple developer certificate (development or ad-hoc)" \
-            "before installing on a device." > release-notes.md
+            "before installing on a device." > release-notes.md || fail "could not write the release notes"
           gh release create "$tag" \
             --title "Horizon iOS — camera & gyroscope ($tag)" \
             --notes-file release-notes.md \
-            "$ipa"
+            "$ipa" || fail "gh release create failed"
           echo "::notice::Published $tag: $(basename "$ipa") ($size bytes, sha256 $checksum)"
