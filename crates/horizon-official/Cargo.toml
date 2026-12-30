@@ -22,6 +22,7 @@ horizon-friends = { path = "../horizon-friends", features = ["game"] }
 horizon-official-servers = { path = "../horizon-official-servers" }
 horizon-discord = { path = "../horizon-discord" }
 horizon-perf-share = { path = "../horizon-perf-share" }
+horizon-boot-trace = { path = "../horizon-boot-trace" }
 log = "0.4"
 
 [build-dependencies]
