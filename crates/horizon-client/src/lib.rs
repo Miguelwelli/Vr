@@ -15,8 +15,7 @@ pub mod entry;
 // dylib, and the allocator must be the one its code and the mods' executable share. The Windows and macOS archives
 // build with `system-allocator`: their loaders bind each library to std's own allocator, which everything then
 // shares (arismoko/horizon#2394, arismoko/horizon#3877).
-mod boot_trace;
-
+#[cfg(not(feature = "system-allocator"))]
 #[global_allocator]
 static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
 pub mod game;

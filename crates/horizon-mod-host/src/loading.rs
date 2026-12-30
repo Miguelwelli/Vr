@@ -10,14 +10,11 @@ pub fn main_with(
 ) {
     horizon_engine_slots::install_seal(mod_points::__private::seal)
         .expect("engine seal provider must be installed once before startup");
-    boot_trace::checkpoint("main_with: seal installed");
     // Platform instrumentation must precede registration and the first mod guard.
     if let Err(error) = mod_api::__private::initialize() {
-        boot_trace::checkpoint(&format!("main_with: initialize FAILED: {error}"));
         eprintln!("Horizon: refusing startup because mod instrumentation is unavailable: {error}");
         std::process::exit(1);
     }
-    boot_trace::checkpoint("main_with: initialize done");
     if let Err(error) = horizon_engine_slots::install_platform(horizon_engine_slots::Platform {
         install_packages: mod_api::__private::install_packages,
         install_registration_data: mod_api::__private::install_registration_data,
@@ -28,11 +25,9 @@ pub fn main_with(
         profiler_summary: mod_api::__private::profiler::summary,
         profiler_firefox_profile: mod_api::__private::profiler::firefox_profile,
     }) {
-        boot_trace::checkpoint(&format!("main_with: install_platform FAILED: {error}"));
         eprintln!("Horizon: {error}");
         std::process::exit(1);
     }
-    boot_trace::checkpoint("main_with: install_platform done");
     let exe = std::env::current_exe();
     let native: Result<_, Box<dyn std::error::Error + Send + Sync>> = exe
         .as_ref()
@@ -43,14 +38,11 @@ pub fn main_with(
     let native = match native {
         Ok(native) => native,
         Err(error) => {
-            boot_trace::checkpoint(&format!("main_with: Runtime::load FAILED: {error}"));
             eprintln!("Horizon: {error}");
             std::process::exit(1);
         }
     };
-    boot_trace::checkpoint("main_with: Runtime::load done");
     mod_render::render::install();
-    boot_trace::checkpoint("main_with: mod_render::install done");
     horizon_client::entry::start(
         native,
         |native, launch| {

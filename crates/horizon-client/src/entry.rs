@@ -146,29 +146,24 @@ pub fn start<G>(
     let documents = std::env::current_dir().unwrap_or_default();
 
     // The platform's features the dedicated server loads from server.toml, through the engine's hooks.
-    boot_trace::checkpoint("start: before chat_filter/look/pack_formats/pad_glyph");
     horizon_chat_filter::install();
     horizon_look::give();
     // OptiFine's and Polytone's pack formats (platform, docs/layers.md), before any pack loads.
     horizon_client::pack_formats::install();
     // The controller glyphs' pictures: Horizon's own art, until a platform crate registers its own.
     horizon_client::pad_glyph::install();
-    boot_trace::checkpoint("start: hook installs done");
     // horizon-extras (docs/forking.md): without the feature, no Horizon Settings or Mods page.
     if !cfg!(feature = "horizon-extras") {
         horizon_client::options_ui::HORIZON_EXTRAS
             .store(false, std::sync::atomic::Ordering::Relaxed);
     }
     horizon_client::telemetry::mark_start();
-    boot_trace::checkpoint("start: telemetry marked");
     // Opt-in telemetry keeps each crash report (docs/telemetry.md), whatever the mode.
     crash::on_report(horizon_client::telemetry::keep_crash);
     // Crates above the engine registered their hooks before this (horizon-official's `main`),
     // then the Horizon parts still in this crate; none registers after this point.
     game::player_hooks::register();
-    boot_trace::checkpoint("start: player_hooks registered");
     horizon_hooks::engine::seal();
-    boot_trace::checkpoint("start: engine sealed");
     // The text crates ship (`horizon_hooks::lang`), loaded with the game's own languages.
     horizon_client::lang::install_crate_files(horizon_hooks::lang::engine::all());
     horizon_client::spans::startup::init(std::time::Instant::now());
@@ -190,12 +185,10 @@ pub fn start<G>(
         }
         (launch.context.home.clone(), "client", "Render thread")
     };
-    boot_trace::checkpoint("start: before logging::init");
     logging::init(
         logging::player_dir_override().unwrap_or(home.as_path()),
         thread,
     );
-    boot_trace::checkpoint("start: logging initialized");
     // The log's first line names the build, so a bug report that carries the log says which one it was.
     log::info!("Horizon {}", crash::version());
     // Mods' startup bars and lines (`RegistrationContext::progress`), before they register.

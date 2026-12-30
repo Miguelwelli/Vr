@@ -13,7 +13,6 @@ horizon-mod-package = { path = "../horizon-mod-package", default-features = fals
 
 horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
 
-
 [lints]
 workspace = true
 
