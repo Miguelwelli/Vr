@@ -11378,7 +11378,9 @@ pub(crate) fn run_with(
     {
         return Ok(());
     }
+    crate::boot_trace::checkpoint("run: preflight done");
     native_hooks::install_block_contact_hooks();
+    crate::boot_trace::checkpoint("run: contact hooks installed");
     // Before any worker starts: on Linux they go behind the server thread
     // and the render thread.
     horizon_threads::put_helpers_behind();
@@ -11412,6 +11414,7 @@ pub(crate) fn run_with(
     {
         horizon_client::spans::record_here(true);
     }
+    crate::boot_trace::checkpoint("run: before vanilla_root");
     let vanilla_root = options.resources.clone();
     // Saves from before 1.13 upgrade with vanilla's tables, prepared from the player's jar.
     horizon_world::datafix::set_resources(
@@ -11431,9 +11434,12 @@ pub(crate) fn run_with(
         }
         return Err(error.into());
     }
+    crate::boot_trace::checkpoint("run: resources checked");
     let _retirement = ProcessResourceRetirement {
         home: std::env::current_dir()?,
     };
+    crate::boot_trace::checkpoint("run: retirement armed");
+    crate::boot_trace::checkpoint("run: before settings load");
     let mut early_settings = Settings::load(&Game::options_path());
     options
         .mods
@@ -11441,19 +11447,27 @@ pub(crate) fn run_with(
     options
         .mods
         .select(&std::env::current_dir()?, &early_settings.mods.enabled);
+    crate::boot_trace::checkpoint("run: settings and mods selected");
     let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);
+    crate::boot_trace::checkpoint("run: before install_packages");
     api_values::install_packages(options.mods.native.packages(), &options.mods.selected)?;
+    crate::boot_trace::checkpoint("run: packages installed");
     mods::install_registration_data(&vanilla_root)?;
+    crate::boot_trace::checkpoint("run: registration data installed");
     {
         use mod_api::__private::game::RegistrationContextNew;
         let context = mod_api::RegistrationContext::new();
         let inventory: Vec<_> = context.mods().iter().cloned().collect();
         crate::entry::initialize_code(&inventory);
     }
+    crate::boot_trace::checkpoint("run: before seal");
     horizon_engine_slots::seal().expect("engine registration seals once at startup");
+    crate::boot_trace::checkpoint("run: sealed");
     arm_points!();
     mod_phase.advance(mod_api::__private::ModPhase::Registration)?;
+    crate::boot_trace::checkpoint("run: registration phase done");
     crate::game::part_admission::admit_parts(mod_api::__private::mods())?;
+    crate::boot_trace::checkpoint("run: parts admitted");
     // The structure types those mods registered, handed to the engine before
     // any world opens, as its StructureRegistry reads them.
     if horizon_world::worldgen::structure::mod_types::install_mod_structure_types(
