@@ -7,7 +7,7 @@ name: Publish IPA release
 # The .ipa itself is unsigned, as the build workflow produces it.
 # Re-trigger note: this file's comments are safe to touch; ios.yml ignores .github/**,
 # so a change here reruns the publish without rebuilding the ipa.
-# (re-triggered for the boot_trace checkpoint build, run 53144203242)
+# (re-triggered for the granular run_with checkpoint build, run 53176108821)
 # (re-triggered to publish the boot_trace build from the latest successful ios run)
 
 on:
