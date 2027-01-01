@@ -56,6 +56,22 @@ pub enum Action {
     Link(String),
     /// A click to copy the mod id or version.
     Copy(String),
+    /// The player accepted the dropped files' import confirmation.
+    Import(Vec<std::path::PathBuf>),
+}
+
+/// What a drop confirmation asks for.
+#[derive(Clone, Debug)]
+enum ConfirmAction {
+    Import(Vec<std::path::PathBuf>),
+}
+
+/// The open confirmation for dropped files.
+#[derive(Clone, Debug)]
+struct Confirm {
+    action: ConfirmAction,
+    title: Text,
+    message: Text,
 }
 
 /// One mod as the screen shows it.
@@ -252,6 +268,8 @@ pub struct ModsScreen {
     /// The panel's contents' height as last drawn, for scrolling.
     panel_content: Cell<i32>,
     panel_pinned: Cell<i32>,
+    /// The pending drop confirmation, if any.
+    confirm: Option<Confirm>,
 }
 
 impl ModsScreen {
@@ -346,6 +364,7 @@ impl ModsScreen {
             panel: Scroll::default(),
             panel_content: Cell::new(0),
             panel_pinned: Cell::new(0),
+            confirm: None,
         };
         screen.place();
         screen.refresh();
@@ -685,8 +704,82 @@ impl ModsScreen {
     }
 
     /// A left click: what it asks of the game, and whether it sounds as a button.
+    /// A dropped file joins the pending import confirmation.
+    pub fn drop_file(&mut self, path: std::path::PathBuf) {
+        let mut paths = match self.confirm.take() {
+            Some(Confirm {
+                action: ConfirmAction::Import(paths),
+                ..
+            }) => paths,
+            _ => Vec::new(),
+        };
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+        let names = paths
+            .iter()
+            .filter_map(|p| p.file_name())
+            .map(|n| n.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.confirm = Some(Confirm {
+            action: ConfirmAction::Import(paths),
+            title: tr("mod.dropConfirm"),
+            message: Text::literal(names),
+        });
+    }
+
+    /// The confirmation's layout: title, message lines and the two buttons.
+    fn confirm_layout(
+        &self,
+        m: &Measure,
+        c: &Confirm,
+    ) -> ((i32, i32), (Vec<(Text, i32)>, i32, i32), [(i32, i32); 2]) {
+        let max = self.width - 50;
+        let lines = d::label_lines(m, &c.message, max, 15, &Style::default());
+        let mw = d::label_width(&lines, max);
+        let mh = lines.len() as i32 * 9;
+        let tw = m.width(&c.title);
+        let col = tw.max(mw).max(304);
+        let total = 9 + 8 + mh + 8 + 36;
+        let lx = (0.5 * (self.width - col) as f32) as i32;
+        let ly = (0.5 * (self.height - total) as f32) as i32;
+        let cell = |w: i32| lx + (0.5 * (col - w) as f32) as i32;
+        let by = ly + 9 + 8 + mh + 8 + 16;
+        let bx = cell(304);
+        (
+            (cell(tw), ly),
+            (lines, cell(mw), ly + 17),
+            [(bx, by), (bx + 154, by)],
+        )
+    }
+
+    fn confirm_click(&mut self, m: &Measure, x: f64, y: f64) -> Action {
+        let Some(c) = self.confirm.clone() else {
+            return Action::None;
+        };
+        let (_, _, buttons) = self.confirm_layout(m, &c);
+        for (i, (bx, by)) in buttons.into_iter().enumerate() {
+            if x >= bx as f64 && y >= by as f64 && x < (bx + 150) as f64 && y < (by + 20) as f64 {
+                self.confirm = None;
+                self.place();
+                if i == 0 {
+                    if let ConfirmAction::Import(paths) = c.action {
+                        return Action::Import(paths);
+                    }
+                }
+                return Action::None;
+            }
+        }
+        Action::None
+    }
+
     pub fn click(&mut self, m: &Measure, x: f64, y: f64) -> (Action, bool) {
         self.place();
+        if self.confirm.is_some() {
+            let action = self.confirm_click(m, x, y);
+            return (action.clone(), action != Action::None);
+        }
         let g = self.geo();
         for (i, r) in g.footer.into_iter().enumerate() {
             if hit(r, x, y) {
@@ -1057,6 +1150,18 @@ impl ModsScreen {
             d::button(
                 &mut out, m, label, r[0], r[1], r[2], r[3], true, hover, now_ms,
             );
+        }
+        // The drop confirmation, when one is pending.
+        if let Some(c) = &self.confirm {
+            let ((tx, ty), (lines, mx, my), buttons) = self.confirm_layout(m, c);
+            d::string_widget(&mut out, m, &c.title, tx, ty, 0);
+            d::label(&mut out, &lines, mx, my, self.width - 50, true);
+            for ((bx, by), key) in buttons.into_iter().zip(["gui.yes", "gui.no"]) {
+                let hover = d::inside(mouse, bx, by, 150, 20);
+                crate::widgets::widget_cursor(hover, true);
+                d::button(&mut out, m, &tr(key), bx, by, 150, 20, true, hover, now_ms);
+            }
+            return out;
         }
         if let Some(tooltip) = tooltip {
             d::tooltip(&mut out, m, &tooltip, mouse);

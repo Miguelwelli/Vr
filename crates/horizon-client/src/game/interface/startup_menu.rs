@@ -1268,6 +1268,12 @@ impl Loading {
                             (batch.width, batch.height),
                         )
                     });
+                let handled = handled
+                    || (self.menu.options_open
+                        && self
+                            .menu
+                            .options
+                            .drop_mod_file(path.clone()));
                 if !handled && let Some(title) = &mut self.menu.title {
                     title.drop_file(path);
                 }

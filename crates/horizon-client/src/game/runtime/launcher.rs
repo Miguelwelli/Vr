@@ -294,6 +294,7 @@ fn installed_json(installed: &Installed) -> Value {
             Kind::Resources => "resources",
             Kind::World => "world",
             Kind::ResourcePack => "resource_pack",
+            Kind::Mod => "mod",
         },
         "name": installed.path.file_name().map(|n| n.to_string_lossy().into_owned()),
         "files": installed.files,

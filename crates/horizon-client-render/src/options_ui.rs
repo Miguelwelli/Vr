@@ -1654,6 +1654,8 @@ fn matches_focus(id: &FocusId, i: usize, wd: &Widget) -> bool {
 pub enum Event {
     /// Dropped resource packs accepted on the confirmation screen.
     ImportPacks(Vec<std::path::PathBuf>),
+    /// Dropped mods accepted on the Mods screen: copied into the mods folder and turned on.
+    ImportMods(Vec<std::path::PathBuf>),
     /// The Pack Options page closed with changes: the player's choices of its entries, the
     /// ones that differ from their defaults (the others went back to theirs).
     PackOptions {
@@ -3307,6 +3309,7 @@ impl OptionsUi {
                 }
                 Do::Link(url) => events.push(Event::OpenLink(url)),
                 Do::Copy(text) => events.push(Event::CopyText(text)),
+                Do::Import(paths) => events.push(Event::ImportMods(paths)),
             }
             return events;
         }

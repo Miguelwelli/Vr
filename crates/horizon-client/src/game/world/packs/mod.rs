@@ -22,6 +22,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The game's `horizon-mods` folder.
+pub fn mods_dir() -> PathBuf {
+    std::env::current_dir()
+        .unwrap_or_default()
+        .join(horizon_mod_package::mod_list::DIR)
+}
+
 /// Where overlay roots are built (beside options.txt).
 pub fn cache_dir() -> PathBuf {
     std::env::current_dir()
@@ -234,6 +241,90 @@ pub(super) fn import_resource_packs(
         ui.resource_error = Some(Text::translate("pack.copyFailure", &[]).plain());
     }
 }
+/// Copies dropped mods (a `.hmod`, a `.zip` holding `horizon-mod.toml`, or a mod folder) into
+/// the game's `horizon-mods` folder and turns each one on in the player's mod list, so it is ready
+/// the next time the game starts. Existing mods are never overwritten.
+pub(super) fn import_mods(ui: &mut horizon_client::options_ui::OptionsUi, paths: &[PathBuf]) {
+    let dir = mods_dir();
+    let mut failed = false;
+    for path in paths {
+        match import_one_mod(path, &dir) {
+            Ok(Some(id)) => log::info!("Horizon: imported mod {id} from {}", path.display()),
+            Ok(None) => log::info!("Horizon: ignored {}", path.display()),
+            Err(error) => {
+                log::warn!(
+                    "Horizon: could not import mod {}: {error}",
+                    path.display()
+                );
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        ui.resource_error = Some(Text::translate("mod.copyFailure", &[]).plain());
+    }
+}
+
+/// Import one mod path. Returns `Ok(Some(id))` when a mod was installed and enabled.
+fn import_one_mod(path: &Path, dir: &Path) -> Result<Option<String>, String> {
+    use horizon_client::import::{Kind, Pack};
+    use horizon_mod_package::{Package, mod_list::ModList};
+
+    let home = dir.parent().unwrap_or(dir);
+    let meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let id = if meta.is_dir() {
+        // A mod folder: validate it, then copy it in under its own name.
+        if !path.join(horizon_mod_package::manifest::MANIFEST).is_file() {
+            return Ok(None);
+        }
+        let package = Package::read(path).map_err(|error| error.to_string())?;
+        let id = package.manifest.id.clone();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| id.clone());
+        let target = dir.join(&name);
+        copy_tree(path, &target)?;
+        id
+    } else {
+        // A `.hmod` or `.zip`: open it, and only accept it when it is a mod.
+        let pack = Pack::open(path).map_err(|error| error.to_string())?;
+        if pack.kind != Kind::Mod {
+            return Ok(None);
+        }
+        let installed = pack.install(home).map_err(|error| error.to_string())?;
+        let package = Package::read(&installed.path).map_err(|error| error.to_string())?;
+        package.manifest.id.clone()
+    };
+    // Turn the imported mod on, so it is ready the next time the game starts.
+    let mut list = ModList::load(home);
+    list.enabled.insert(id.clone());
+    list.save(home);
+    Ok(Some(id))
+}
+
+/// Copy a folder tree, refusing symlinks and overwriting nothing.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
+    while let Some((src, dst)) = stack.pop() {
+        for entry in std::fs::read_dir(&src).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let file_type = entry.file_type().map_err(|e| e.to_string())?;
+            let target = dst.join(entry.file_name());
+            if file_type.is_symlink() {
+                return Err("a mod may not contain links".to_owned());
+            } else if file_type.is_dir() {
+                std::fs::create_dir(&target).map_err(|e| e.to_string())?;
+                stack.push((entry.path(), target));
+            } else {
+                std::fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The player changed Pack Options: `chosen` replaces their choices for `entries`, kept in
 /// `polytone-configs.json`.
 pub(super) fn save_pack_options(
@@ -256,6 +347,12 @@ impl Game<'_> {
                 .ui
                 .options
                 .drop_resource_pack(path.to_path_buf(), &self.gui.atlas, size);
+        let handled = handled
+            || (self.screen == super::Screen::Options
+                && self
+                    .ui
+                    .options
+                    .drop_mod_file(path.to_path_buf()));
         if !handled
             && self.title_input_active()
             && let Some(title) = &mut self.title
