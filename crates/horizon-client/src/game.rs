@@ -11439,6 +11439,19 @@ pub(crate) fn run_with(
         home: std::env::current_dir()?,
     };
     crate::boot_trace::checkpoint("run: retirement armed");
+    // A phone with no game files waits for them on the import/download screen before any step
+    // that reads the prepared resources: install_registration_data below would fail on the
+    // missing registries.json and exit silently. Go straight to the loading screen, which starts
+    // the download and restarts the game once the files are in.
+    if import_loading_screen(&options)
+        && !vanilla_root
+            .join(horizon_client::import::Kind::Resources.marker())
+            .is_file()
+    {
+        crate::boot_trace::checkpoint("run: no game files, going to import screen");
+        let early_settings = Settings::load(&Game::options_path());
+        return run_loading(options, early_settings, vanilla_root, None, started);
+    }
     crate::boot_trace::checkpoint("run: before settings load");
     let mut early_settings = Settings::load(&Game::options_path());
     options
