@@ -11332,7 +11332,9 @@ pub(crate) fn run_with(
     options: Options,
     native: horizon_mod_package::runtime::Runtime,
 ) -> Result<()> {
+    crate::boot_trace::checkpoint("run: start");
     let mut options = Options::read(options)?;
+    crate::boot_trace::checkpoint("run: options read");
     options.mods.native = Arc::new(native);
     // The PC half of a phone import: one command, one archive, no window, no GPU. It is the game's own
     // binary because it is the game that decides what the archive means (`horizon_client::import`), and
@@ -11517,7 +11519,10 @@ pub(crate) fn run_with(
     // shared resources.
     Behaviours::set_cache_dir(std::env::current_dir()?.join(".horizon-cache"));
     if !synchronous_startup(&options) {
-        return run_loading(options, early_settings, vanilla_root, None, started);
+        crate::boot_trace::checkpoint("run: before loading screen");
+        let result = run_loading(options, early_settings, vanilla_root, None, started);
+        crate::boot_trace::checkpoint("run: loading screen done");
+        return result;
     }
     let mut pack_error = None;
     let content = mods::prepare_content(

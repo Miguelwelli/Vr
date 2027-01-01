@@ -214,7 +214,9 @@ pub fn start<G>(
         horizon_client::import::scan(&documents);
     }
     // Mod loading emits refusals; both client and dedicated logs must exist first.
+    crate::boot_trace::checkpoint("start: before mod load");
     let (_ids, _loaded_code) = load(&native, &launch);
+    crate::boot_trace::checkpoint("start: mods loaded");
     crash::install(home.clone(), side);
     if horizon_world::native_load_hooks::install(
         horizon_world::native_load_hooks::NativeLoadHooks {
@@ -272,6 +274,7 @@ pub fn start<G>(
     }
     install_client_hooks();
     raise_open_file_limit();
+    crate::boot_trace::checkpoint("start: before run_with");
     if let Err(error) = game::run_with(options, native) {
         // A bad command line is the caller's mistake, not a crash: no report.
         let missing_mods = game::dedicated::is_missing_mods_refusal(error.as_ref());
