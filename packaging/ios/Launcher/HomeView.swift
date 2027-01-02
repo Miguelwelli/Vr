@@ -185,8 +185,8 @@ struct HomeView: View {
 
     private var home: some View {
         VStack(alignment: .leading, spacing: 28) {
-            launchPanel
             ModImporter(link: link, notice: $homeModNotice)
+            launchPanel
             if needsFiles {
                 GameFilesCard(download: download, missing: true, repairing: link.repairingGameFiles,
                               setupHelp: { link.requestingGameFiles = true }, retryLoader: link.retryInstalledFiles)

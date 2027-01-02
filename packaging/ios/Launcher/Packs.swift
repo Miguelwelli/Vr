@@ -754,12 +754,12 @@ struct PacksPage: View {
     var body: some View {
         let visibleResults = store.searching ? [] : store.results.filter { $0.kind == kind }
         VStack(alignment: .leading, spacing: 16) {
+            modsSection
+
             Picker("Kind", selection: $kind) {
                 ForEach(PackKind.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-
-            modsSection
 
             installedSection
             if let issue = choices.issue {
