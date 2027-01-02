@@ -82,7 +82,7 @@ extension View {
     @ViewBuilder
     func mgPrimary() -> some View {
         if #available(iOS 26.0, *) {
-            buttonStyle(.glassProminent.tint(MGHorizon.gold))
+            buttonStyle(.glassProminent).tint(MGHorizon.gold)
         } else {
             buttonStyle(.borderedProminent).tint(MGHorizon.gold)
         }
@@ -92,7 +92,7 @@ extension View {
     @ViewBuilder
     func mgSecondary() -> some View {
         if #available(iOS 26.0, *) {
-            buttonStyle(.glass.tint(MGHorizon.royal))
+            buttonStyle(.glass).tint(MGHorizon.royal)
         } else {
             buttonStyle(.bordered).tint(MGHorizon.royal)
         }
@@ -135,7 +135,7 @@ struct MGBlackHole: View {
     var size: CGFloat = 220
     var body: some View {
         ZStack {
-            Circle().fill(MGHorizon.glowGradient).frame(width: size, height: size)
+            Circle().fill(MGHorizon.goldGlowGradient).frame(width: size, height: size)
             Circle().fill(MGHorizon.void)
                 .frame(width: size * 0.34, height: size * 0.34)
                 .overlay(Circle().stroke(MGHorizon.gold.opacity(0.6), lineWidth: 2))

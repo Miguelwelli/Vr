@@ -119,12 +119,12 @@ private struct OptionRow: View {
             Text(format(number))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(MGHorizon.gold)
-        } else if let choices = option.choices, !choices.isEmpty {
+        } else if !option.choices.isEmpty {
             Picker(title, selection: Binding(
                 get: { option.text },
                 set: { onSet($0) }
             )) {
-                ForEach(choices, id: \.self) { Text($0).tag($0) }
+                ForEach(option.choices, id: \.self) { Text($0).tag($0) }
             }
             .pickerStyle(.segmented)
             .tint(MGHorizon.gold)

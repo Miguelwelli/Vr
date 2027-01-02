@@ -75,8 +75,9 @@ final class ModStore: ObservableObject {
         return entries.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { entry in
             guard entry.hasDirectoryPath,
                   let manifest = try? String(contentsOfFile: entry.appendingPathComponent("horizon-mod.toml").path,
-                                             encoding: .utf8) else { return nil }
-            return ManifestFields(manifest)
+                                             encoding: .utf8),
+                  let fields = ManifestFields(manifest) else { return nil }
+            return (fields.id, fields.name, fields.version)
         }
     }
 }

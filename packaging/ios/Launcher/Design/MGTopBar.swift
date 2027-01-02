@@ -55,7 +55,7 @@ struct MGTopBar: View {
 /// A hairline separator along the bottom edge of the top bar.
 private struct BottomBorder: Shape {
     func path(in rect: CGRect) -> Path {
-        Path(rect: CGRect(x: rect.minX, y: rect.maxY - 0.5,
-                          width: rect.width, height: 0.5))
+        Path(CGRect(x: rect.minX, y: rect.maxY - 0.5,
+                    width: rect.width, height: 0.5))
     }
 }
