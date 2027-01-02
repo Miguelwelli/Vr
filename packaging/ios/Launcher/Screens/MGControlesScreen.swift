@@ -63,7 +63,7 @@ struct MGControlesScreen: View {
             Text("Sprint por toggle")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(MGHorizon.text)
-            Toggle(isOn: $store.settings.toggleSprint)
+            Toggle("Ativar sprint por toggle", isOn: $store.settings.toggleSprint)
                 .tint(MGHorizon.gold)
             Text("Altura da hotbar")
                 .font(.subheadline.weight(.semibold))
@@ -77,7 +77,7 @@ struct MGControlesScreen: View {
             Text("Haptics")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(MGHorizon.text)
-            Toggle(isOn: $store.settings.hapticsEnabled)
+            Toggle("Haptics", isOn: $store.settings.hapticsEnabled)
                 .tint(MGHorizon.gold)
             // Full touch-control editor, the same one the game's own settings use.
             Button { presentTouchEditor() } label: {

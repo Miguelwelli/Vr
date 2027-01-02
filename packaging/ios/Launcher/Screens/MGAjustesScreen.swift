@@ -65,7 +65,7 @@ struct MGAjustesScreen: View {
         .onAppear { permissions.refresh() }
     }
 
-    private func group(_ title: String, content: () -> some View) -> some View {
+    private func group(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.caption.weight(.bold))

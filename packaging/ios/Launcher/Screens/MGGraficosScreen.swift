@@ -129,7 +129,7 @@ private struct OptionRow: View {
             .pickerStyle(.segmented)
             .tint(MGHorizon.gold)
         } else {
-            Toggle(isOn: Binding(
+            Toggle(title, isOn: Binding(
                 get: { option.flag },
                 set: { onSet($0 ? "true" : "false") }
             ))

@@ -50,13 +50,13 @@ enum MGHorizon {
 
     /// The gradient behind the hero: deep purple rising to a violet glow.
     static var heroGradient: LinearGradient {
-        LinearGradient(colors: [.void, .abyss, .royal.opacity(0.25)],
+        LinearGradient(colors: [MGHorizon.void, MGHorizon.abyss, MGHorizon.royal.opacity(0.25)],
                        startPoint: .top, endPoint: .bottom)
     }
 
     /// The gold radial glow used behind the "black hole" motif.
     static var goldGlowGradient: RadialGradient {
-        RadialGradient(colors: [.gold.opacity(0.55), .gold.opacity(0.12), .clear],
+        RadialGradient(colors: [MGHorizon.gold.opacity(0.55), MGHorizon.gold.opacity(0.12), .clear],
                        center: .center, startRadius: 4, endRadius: 160)
     }
 }
@@ -69,6 +69,7 @@ extension View {
     }
 
     /// A glass surface tuned for the dark purple background.
+    @ViewBuilder
     func mgGlass(radius: CGFloat = 16) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(.regular, in: .rect(cornerRadius: radius))
@@ -78,6 +79,7 @@ extension View {
     }
 
     /// The primary gold action button.
+    @ViewBuilder
     func mgPrimary() -> some View {
         if #available(iOS 26.0, *) {
             buttonStyle(.glassProminent.tint(MGHorizon.gold))
@@ -87,6 +89,7 @@ extension View {
     }
 
     /// A secondary purple action button.
+    @ViewBuilder
     func mgSecondary() -> some View {
         if #available(iOS 26.0, *) {
             buttonStyle(.glass.tint(MGHorizon.royal))
