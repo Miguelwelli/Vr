@@ -108,6 +108,7 @@ fn deliver() -> Delivery {
                         Kind::Resources => delivered.resources = Some(installed.path),
                         Kind::World => delivered.worlds_changed = true,
                         Kind::ResourcePack => {}
+                        Kind::Mod => {}
                     }
                 }
                 Ok(Ok(ImportCompletion::AlreadyInstalled(root))) => {

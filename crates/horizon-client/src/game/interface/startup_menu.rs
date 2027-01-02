@@ -713,6 +713,9 @@ impl Loading {
                         &additional,
                     );
                 }
+                Event::ImportMods(paths) => {
+                    packs::import_mods(&mut self.menu.options, &paths);
+                }
                 Event::DownloadPack(i) => {
                     let dir = packs::packs_dir();
                     if let Some(screen) = &mut self.menu.options.pack_screen
