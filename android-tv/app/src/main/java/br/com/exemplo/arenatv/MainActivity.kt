@@ -21,13 +21,14 @@ import android.widget.TextView
 /**
  * Arena TV — app de exemplo para TV Box.
  *
- * Abre o painel web (servidor Arena TV) em tela cheia dentro de uma WebView,
- * aparece no launcher da TV (LEANBACK_LAUNCHER), mantém a tela acesa,
- * tenta reconectar sozinho se o servidor cair e permite trocar o endereço
- * do servidor apertando MENU no controle.
+ * Abre o painel em tela cheia dentro de uma WebView, aparece no launcher
+ * da TV (LEANBACK_LAUNCHER), mantém a tela acesa e permite trocar o endereço
+ * apertando MENU no controle.
  *
- * Endereço padrão: BuildConfig.DEFAULT_URL (app/build.gradle.kts)
- *                  ou o salvo nas preferências pelo diálogo de configuração.
+ * Endereço padrão: BuildConfig.DEFAULT_URL (app/build.gradle.kts).
+ * Vazio = painel EMBUTIDO no APK (assets/index.html, modo sem PC — o estado
+ * vem da nuvem via GitHub). Preenchido = abre esse endereço (ex.: servidor
+ * na rede local). O usuário pode trocar nas configurações do próprio app.
  */
 class MainActivity : Activity() {
 
@@ -45,7 +46,16 @@ class MainActivity : Activity() {
     private var currentUrl: String = BuildConfig.DEFAULT_URL
     private val retryHandler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable {
-        if (errorOverlay.visibility == View.VISIBLE) webView.loadUrl(currentUrl)
+        if (errorOverlay.visibility == View.VISIBLE) loadPanel()
+    }
+
+    /** Vazio = painel embutido no APK; senão, abre a URL configurada. */
+    private fun loadPanel() {
+        if (currentUrl.isBlank()) {
+            webView.loadUrl("file:///android_asset/index.html")
+        } else {
+            webView.loadUrl(currentUrl)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +108,9 @@ class MainActivity : Activity() {
                 description: String?,
                 failingUrl: String?
             ) {
-                if (failingUrl == currentUrl) showError(description ?: "Erro $errorCode")
+                val isPanel = failingUrl == currentUrl ||
+                    failingUrl?.startsWith("file:///android_asset/") == true
+                if (isPanel) showError(description ?: "Erro $errorCode")
             }
 
             override fun onReceivedHttpError(
@@ -114,15 +126,16 @@ class MainActivity : Activity() {
             }
         }
 
-        btnRetry.setOnClickListener { webView.loadUrl(currentUrl) }
+        btnRetry.setOnClickListener { loadPanel() }
         btnSettings.setOnClickListener { showSettingsDialog() }
 
-        webView.loadUrl(currentUrl)
+        loadPanel()
         webView.requestFocus()
     }
 
     private fun showError(description: String) {
-        errorDetail.text = "Não consegui abrir o painel.\n\n$description\n\nEndereço: $currentUrl"
+        val where = if (currentUrl.isBlank()) "painel embutido no app" else currentUrl
+        errorDetail.text = "Não consegui abrir o painel.\n\n$description\n\nEndereço: $where"
         errorOverlay.visibility = View.VISIBLE
         btnRetry.requestFocus()
         // Se você ligar o servidor depois, a TV se recupera sozinha:
@@ -133,22 +146,23 @@ class MainActivity : Activity() {
     private fun showSettingsDialog() {
         val input = EditText(this).apply {
             setText(currentUrl)
-            hint = "http://192.168.0.10:8080/"
+            hint = "Vazio = painel do app (sem PC) ☁"
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         AlertDialog.Builder(this)
-            .setTitle("Endereço do servidor")
+            .setTitle("Endereço do painel")
             .setMessage(
-                "IP do PC que roda o servidor Arena TV, na mesma rede Wi-Fi.\n" +
-                    "Ex.: http://192.168.0.10:8080/"
+                "Vazio = painel embutido no app (modo sem PC, lê o progresso da nuvem).\n\n" +
+                    "Só preencha se quiser abrir outro endereço, ex.: um servidor " +
+                    "na rede local: http://192.168.0.10:8080/"
             )
             .setView(input)
             .setPositiveButton("Salvar") { _, _ ->
                 val url = input.text.toString().trim()
                 val normalized = when {
-                    url.isBlank() -> BuildConfig.DEFAULT_URL
+                    url.isBlank() -> ""
                     url.startsWith("http://") || url.startsWith("https://") -> url
                     else -> "http://$url"
                 }
@@ -156,14 +170,14 @@ class MainActivity : Activity() {
                     .putString(KEY_URL, normalized).apply()
                 currentUrl = normalized
                 errorOverlay.visibility = View.GONE
-                webView.loadUrl(currentUrl)
+                loadPanel()
             }
-            .setNeutralButton("Padrão") { _, _ ->
+            .setNeutralButton("Padrão (sem PC)") { _, _ ->
                 getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .remove(KEY_URL).apply()
                 currentUrl = BuildConfig.DEFAULT_URL
                 errorOverlay.visibility = View.GONE
-                webView.loadUrl(currentUrl)
+                loadPanel()
             }
             .setNegativeButton("Cancelar", null)
             .show()

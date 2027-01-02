@@ -11,8 +11,11 @@ aba **Actions → Build APK da Arena TV → Artifacts → ArenaTV-APK-debug**.
 **No seu PC (Android Studio):**
 
 1. Abra esta pasta (`android-tv/`) no Android Studio.
-2. Ajuste o endereço padrão em `app/build.gradle.kts` → `DEFAULT_URL`
-   (IP do PC que roda `node server/server.js`, ex.: `http://192.168.0.10:8080/`).
+2. O padrão é **sem PC**: `DEFAULT_URL` vazio em `app/build.gradle.kts` → o app
+   abre o painel embutido (`src/main/assets/`) e lê o progresso da nuvem.
+   Depois de mexer em `public/`, rode `node scripts/sync-dashboard-assets.js`
+   pra atualizar os assets. (Só preencha `DEFAULT_URL` com um endereço, ex.
+   `http://192.168.0.10:8080/`, se quiser o modo servidor local.)
 3. **Run ▶** num emulador de TV ou na sua TV Box com depuração USB/rede.
 
 **Pela linha de comando** (precisa do JDK 17 + Android SDK):

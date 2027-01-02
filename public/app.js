@@ -17,7 +17,8 @@
     stLines: $('stLines'), stTools: $('stTools'), stProjects: $('stProjects'),
     feed: $('feed'), projects: $('projects'),
     screensaver: $('screensaver'), ssClock: $('ssClock'), ssDate: $('ssDate'), ssStatus: $('ssStatus'),
-    settingsModal: $('settingsModal'), serverUrlInput: $('serverUrlInput'), currentServerLine: $('currentServerLine'),
+    settingsModal: $('settingsModal'), serverUrlInput: $('serverUrlInput'),
+    stateUrlInput: $('stateUrlInput'), currentServerLine: $('currentServerLine'),
   };
 
   var STATUS_PT = {
@@ -41,6 +42,37 @@
     return v.replace(/\/+$/, '');
   }
   function api(path) { return serverBase() + path; }
+
+  /* ===== Modo nuvem (sem PC): o estado mora num JSON no GitHub =====
+   * Eu (o agente) atualizo esse arquivo a cada etapa concluída; a TV lê a cada 30s.
+   * O servidor local (LAN) continua valendo se você configurar um endereço ou
+   * abrir o painel em localhost/rede local (desenvolvimento). */
+  var DEFAULT_STATE_URLS = [
+    'https://raw.githubusercontent.com/Miguelwelli/Vr/arena/db0d3b3b-vr/data/state.json',
+    'https://raw.githubusercontent.com/Miguelwelli/Vr/main/data/state.json',
+  ];
+  function storageGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function storageSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* sem storage */ } }
+  function stateUrls() {
+    var custom = storageGet('arenaTvStateUrl');
+    return custom ? [custom.replace(/\/+$/, '')] : DEFAULT_STATE_URLS.slice();
+  }
+  function isDemoMode() {
+    try { if (new URLSearchParams(location.search).get('demo') === '1') return true; } catch (e) { /* ignore */ }
+    return storageGet('arenaTvDemo') === '1';
+  }
+  function currentMode() {
+    if (isDemoMode()) return 'demo';
+    if (serverBase()) return 'server';
+    var h = location.hostname || '';
+    if (location.protocol === 'file:') return 'cloud';                    // painel embutido no APK
+    if (h === 'localhost' || h === '127.0.0.1' || h === '') return 'server';
+    if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return 'server'; // IP da rede local
+    if (h.indexOf('.e2b.app') >= 0) return 'server';                      // preview desta conversa
+    return 'cloud';                                                       // Vercel / GitHub Pages etc.
+  }
+  var mode = currentMode();
+  var connGen = 0, cloudTimer = null, demoTimer = null, demoState = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -71,7 +103,14 @@
     if (!s || !s.agent) return;
     state = s;
     stateReceivedAt = Date.now();
-    stateSessionSeconds = s.stats.sessionSeconds || 0;
+    if (s.stats.sessionSeconds != null) {
+      stateSessionSeconds = s.stats.sessionSeconds;
+    } else if (s.agent.sessionStartedAt) { // modo nuvem: deriva do início da sessão
+      var ss = Math.floor((Date.now() - Date.parse(s.agent.sessionStartedAt)) / 1000);
+      stateSessionSeconds = isFinite(ss) && ss > 0 ? ss : 0;
+    } else {
+      stateSessionSeconds = 0;
+    }
     var a = s.agent, st = s.stats;
 
     els.agentName.textContent = a.name || 'Arena Agent';
@@ -107,14 +146,18 @@
     tickTimers();
   }
 
-  function setConn(mode, text) {
-    els.livePill.className = 'live-pill' + (mode === 'off' ? ' off' : mode === 'poll' ? ' poll' : '');
+  function setConn(m, text) {
+    els.livePill.className = 'live-pill' + (m === 'off' ? ' off' : m === 'poll' ? ' poll' : m === 'cloud' ? ' cloud' : '');
     els.liveText.textContent = text;
-    els.connMode.textContent = mode === 'live' ? 'tempo real (SSE)' : mode === 'poll' ? 'atualizando a cada 6s' : 'sem conexão — tentando…';
+    els.connMode.textContent =
+      m === 'live' ? 'tempo real (SSE)' :
+      m === 'cloud' ? 'nuvem (GitHub) · cada 30s' :
+      m === 'poll' ? 'atualizando a cada 6s' : 'sem conexão — tentando…';
   }
 
   /* ---------------- conexão: SSE + polling ---------------- */
   function pollOnce(force) {
+    if (mode !== 'server') return;
     fetch(api('/api/status'), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (s) {
@@ -132,6 +175,7 @@
       });
   }
   function schedulePoll() {
+    if (mode !== 'server') return;
     clearTimeout(pollDelayTimer);
     pollDelayTimer = setTimeout(function () { pollOnce(false); schedulePoll(); }, 6000);
   }
@@ -148,11 +192,97 @@
     };
     es.onerror = function () { setConn('poll', 'reconectando ao vivo…'); /* o navegador tenta de novo sozinho; o polling cobre o intervalo */ };
   }
+  /* ----- modo nuvem: lê o estado do GitHub a cada 30s (cache-buster) ----- */
+  function scheduleCloud(gen) {
+    clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(function () { cloudOnce(gen); }, 30000);
+  }
+  function cloudOnce(gen) {
+    if (gen !== connGen || mode !== 'cloud') return;
+    var urls = stateUrls(), i = 0;
+    function attempt() {
+      if (gen !== connGen || mode !== 'cloud') return;
+      if (i >= urls.length) {
+        setConn('off', 'sem conexão com a nuvem — tentando de novo');
+        scheduleCloud(gen);
+        return;
+      }
+      var u = urls[i++];
+      fetch(u + (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (s) {
+          if (!s || !s.agent) throw new Error('formato inválido');
+          render(s);
+          setConn('cloud', '☁ NA NUVEM');
+          scheduleCloud(gen);
+        })
+        .catch(attempt);
+    }
+    attempt();
+  }
+
+  /* ----- modo demonstração: simula um agente só nesta tela (tecla D) ----- */
+  function demoPushFeed(type, msg) {
+    demoState.feed.unshift({ id: 'd' + Date.now(), time: new Date().toISOString(), type: type, message: msg });
+    demoState.feed = demoState.feed.slice(0, 30);
+  }
+  function demoTick() {
+    if (mode !== 'demo') return;
+    if (!demoState) {
+      var t = Date.now();
+      demoState = {
+        agent: {
+          name: 'Arena Agent (demo)', status: 'working',
+          currentTask: 'Simulando um projeto para você testar a TV',
+          currentStep: 'Começando a demonstração…', progress: 5,
+          sessionStartedAt: new Date(t - 3723000).toISOString(),
+          taskStartedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        },
+        stats: { tasksCompleted: 3, filesChanged: 12, linesAdded: 840, linesRemoved: 96, toolCalls: 57 },
+        projects: [{ id: 'demo', name: 'Projeto Demo', status: 'working', progress: 5, currentTask: 'Simulando um projeto para você testar a TV', updatedAt: new Date().toISOString() }],
+        feed: [{ id: 'd1', time: new Date().toISOString(), type: 'info', message: 'Modo demonstração nesta tela — aperte D para sair' }],
+      };
+    }
+    var a = demoState.agent, st = demoState.stats;
+    a.progress += 7;
+    st.toolCalls += 2; st.linesAdded += 23;
+    if (Math.random() < 0.5) st.filesChanged += 1;
+    if (a.progress >= 100) {
+      st.tasksCompleted += 1;
+      demoPushFeed('success', 'Tarefa demo concluída 🎉 (era só uma simulação)');
+      a.progress = 5; a.taskStartedAt = new Date().toISOString();
+      a.currentStep = 'Começando outra tarefa demo…';
+    } else {
+      a.currentStep = 'Passo ' + Math.min(9, Math.floor(a.progress / 10) + 1) + ' da demonstração: trabalhando…';
+      if (Math.random() < 0.7) demoPushFeed('task', a.currentStep);
+    }
+    a.updatedAt = new Date().toISOString();
+    demoState.projects[0].progress = a.progress;
+    demoState.projects[0].updatedAt = a.updatedAt;
+    render(demoState);
+    setConn('live', 'MODO DEMO');
+  }
+  function startDemo() {
+    demoState = null;
+    demoTick();
+    clearInterval(demoTimer);
+    demoTimer = setInterval(demoTick, 3000);
+  }
+
   function reconnectAll() {
+    connGen++;
+    mode = currentMode();
+    clearTimeout(cloudTimer);
+    clearTimeout(pollDelayTimer);
+    if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+    if (es) { try { es.close(); } catch (e) { /* ignore */ } es = null; }
     lastSseAt = 0;
+    updateCurrentServerLine();
+    if (mode === 'demo') { startDemo(); return; }
+    if (mode === 'cloud') { cloudOnce(connGen); return; }
     connectSSE();
     pollOnce(true);
-    updateCurrentServerLine();
+    schedulePoll();
   }
 
   /* ---------------- relógio / timers locais ---------------- */
@@ -163,6 +293,10 @@
     var t0 = Date.parse(a.taskStartedAt || a.updatedAt);
     els.taskElapsed.textContent = isFinite(t0) ? fmtDuration((Date.now() - t0) / 1000) : '—';
     els.lastSeen.textContent = a.updatedAt ? fmtAgo(a.updatedAt) : '—';
+    if (mode === 'cloud' && a.updatedAt) {
+      var ago = fmtAgo(a.updatedAt);
+      els.liveText.textContent = ago === 'agora' ? '☁ NA NUVEM · agora' : '☁ NA NUVEM · ' + ago;
+    }
   }
   function tickClock() {
     var d = new Date();
@@ -232,12 +366,19 @@
   /* ---------------- configurações ---------------- */
   function updateCurrentServerLine() {
     var base = serverBase();
-    els.currentServerLine.textContent = base
-      ? 'Servidor atual: ' + base
-      : 'Servidor atual: mesmo endereço desta página (' + location.origin + ')';
+    if (isDemoMode()) {
+      els.currentServerLine.textContent = 'Modo demonstração ligado nesta tela (aperte D para desligar).';
+    } else if (base) {
+      els.currentServerLine.textContent = 'Servidor local atual: ' + base;
+    } else if (currentMode() === 'cloud') {
+      els.currentServerLine.textContent = '☁ Modo nuvem (sem PC): estado lido de ' + stateUrls()[0] + ' a cada 30s.';
+    } else {
+      els.currentServerLine.textContent = 'Servidor local: mesmo endereço desta página (' + location.origin + ')';
+    }
   }
   function openSettings() {
     els.serverUrlInput.value = serverBase();
+    els.stateUrlInput.value = storageGet('arenaTvStateUrl');
     els.settingsModal.hidden = false;
     updateCurrentServerLine();
     setFocus(els.serverUrlInput);
@@ -253,10 +394,10 @@
   $('btnSaveServer').addEventListener('click', function () {
     var v = els.serverUrlInput.value.trim().replace(/\/+$/, '');
     if (v && !/^https?:\/\//i.test(v)) v = 'http://' + v;
-    try {
-      if (v) localStorage.setItem('arenaTvServer', v);
-      else localStorage.removeItem('arenaTvServer');
-    } catch (e) { /* sem storage: só vale nesta sessão */ }
+    storageSet('arenaTvServer', v);
+    var su = els.stateUrlInput.value.trim();
+    if (su && !/^https?:\/\//i.test(su)) su = 'https://' + su;
+    storageSet('arenaTvStateUrl', su);
     closeSettings();
     reconnectAll();
   });
@@ -285,7 +426,8 @@
     var k = (key || '').toLowerCase();
     if (k === 's') { showScreensaver(); }
     else if (k === 'c') { els.settingsModal.hidden ? openSettings() : closeSettings(); }
-    else if (k === 'r') { pollOnce(true); }
+    else if (k === 'r') { if (mode === 'cloud') cloudOnce(connGen); else pollOnce(true); }
+    else if (k === 'd') { storageSet('arenaTvDemo', storageGet('arenaTvDemo') === '1' ? '' : '1'); reconnectAll(); }
   });
   ['mousemove', 'touchstart', 'click'].forEach(function (name) {
     document.addEventListener(name, function () { resetIdle(); }, { passive: true });

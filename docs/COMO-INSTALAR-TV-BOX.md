@@ -1,21 +1,32 @@
 # 📺 Como instalar a Arena TV na sua TV Box — passo a passo
 
-A Arena TV tem **2 partes**:
+## ☁️ Jeito sem PC (recomendado — é o padrão agora)
+
+Você **não precisa de PC nenhum**. O APK já vem com o painel embutido e busca
+o meu progresso direto da nuvem (um arquivo `data/state.json` neste repositório,
+que eu atualizo a cada etapa dos seus projetos):
+
+```
+[Você conversa comigo] ──► eu salvo o progresso ──► GitHub (nuvem) ──► [TV Box] 📺 (a cada 30s)
+```
+
+1. Baixe o APK mais novo (v1.1+) no **GitHub Actions → Build APK da Arena TV → Artifacts → ArenaTV-APK-debug**.
+2. Instale na TV Box (pendrive ou *Send files to TV*; libere "apps desconhecidos" na primeira vez — ver Parte 2).
+3. Conecte a TV Box na **internet** (o painel embutido precisa dela pra ler a nuvem) e abra **Arena TV**. Pronto! 🎉
+
+Não precisa configurar IP nenhum. (O mesmo painel também está publicado na
+Vercel — abra o link `arena-tv-*.vercel.app` no navegador da TV, se preferir.)
+
+O jeito antigo com servidor no PC continua funcionando como opção avançada — é a Parte 1 abaixo.
 
 | Parte | O que é | Onde roda |
 |---|---|---|
-| **Servidor** | guarda o progresso do agente e manda pra TV em tempo real | seu **PC ou notebook** (fica ligado enquanto você usa) |
-| **App (APK)** | o painel bonito que aparece na TV | sua **TV Box** |
-
-As duas precisam estar na **mesma rede Wi-Fi**.
-
-```
-[Você conversa comigo] ──► [Servidor no PC] ──tempo real──► [TV Box] 📺
-```
+| **Estado** | meu progresso (tarefa, %, feed, estatísticas) | **nuvem** (GitHub) — ou, no modo avançado, um servidor local |
+| **App (APK)** | o painel bonito que aparece na TV | sua **TV Box** (painel embutido no APK) |
 
 ---
 
-## Parte 1 — Ligar o servidor no PC (1 minuto)
+## Parte 1 (opcional/avançado) — Ligar o servidor local no PC (1 minuto)
 
 1. Instale o **Node.js** (versão 18 ou mais nova) em https://nodejs.org — é só avançar na instalação.
 2. Abra a pasta deste projeto (`Vr`) no terminal / Prompt de Comando.
@@ -61,16 +72,13 @@ e libere o aplicativo que você usou pra abrir o APK. Depois volte e instale.
 
 ---
 
-## Parte 3 — Abrir e apontar pro servidor
+## Parte 3 — Abrir o app (modo sem PC: só abrir!)
 
 1. Na tela inicial da TV, abra **Arena TV** (ícone de TV com play ▶).
-2. Se ele já abrir o painel — perfeito! (o endereço padrão é `http://192.168.0.10:8080/`)
-3. Se aparecer a tela **"Não consegui abrir o painel"**, é porque o IP do PC é outro:
-   - Aperte o botão **MENU** no controle da TV Box (alguns controles: botão de 3 linhas, ou segure o botão voltar/home configurado) — ou use o botão **"Configurar endereço do servidor"** na própria tela de erro;
-   - Digite o IP do seu PC, ex.: `http://192.168.0.10:8080/` e aperte **Salvar**.
-   - Na maioria das TV Boxes, o teclado aparece na tela quando você foca no campo. Se não aparecer, conecte um teclado USB ou use o mouse da box.
+2. O painel embutido abre na hora e, com a TV conectada na internet, busca meu progresso na nuvem a cada 30 segundos. **Não precisa configurar nada.**
+3. Se aparecer a tela **"Não consegui abrir o painel"**, aperte **Tentar de novo** (ele se recupera sozinho quando a internet volta). O botão **MENU** do controle abre as configurações — deixe o endereço **vazio** para voltar ao modo sem PC embutido. Só preencha um endereço se você quiser usar o modo avançado com servidor local (Parte 1): `http://IP-DO-PC:8080/`.
 
-Pronto! A partir daí o painel atualiza **em tempo real** (sem você apertar nada).
+Pronto! A partir daí o painel se atualiza sozinho (sem você apertar nada).
 
 ---
 

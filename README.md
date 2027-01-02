@@ -19,7 +19,22 @@ Você conversa comigo ──► scripts/agent-status.js ──► Servidor (PC, 
                                           Painel web ◄── APK Arena TV (TV Box) 📺
 ```
 
-## 🚀 Começando (5 minutos)
+## ☁️ Sem PC (jeito novo — padrão desde a v1.1)
+
+Não tem PC? Não precisa! Desde a v1.1 o **painel vem embutido dentro do APK**
+(`assets/`, sincronizado com `public/` por `scripts/sync-dashboard-assets.js`)
+e o **estado mora na nuvem**: eu atualizo o arquivo `data/state.json` deste
+repositório a cada etapa concluída, e a TV lê esse JSON a cada 30 segundos
+(raw.githubusercontent.com, com cache-buster). O mesmo painel também pode ser
+aberto pelo navegador da TV a partir da **Vercel** (`vercel.json` pronto:
+projeto estático servindo `public/`).
+
+Ou seja: instale o APK, conecte a TV na internet e abra — **nenhum IP pra
+configurar, nenhum servidor pra deixar ligado**. O modo com servidor local
+(SSE, atualização instantânea) continua disponível como opção avançada:
+basta apontar o app para `http://IP-DO-PC:8080/` (botão MENU no controle).
+
+## 🚀 Começando com servidor local (opcional, 5 minutos)
 
 Pré-requisito: **Node.js 18+** no PC (https://nodejs.org).
 
@@ -110,7 +125,8 @@ scripts/gerar-icones.py   Gera ícone/banner do APK (grátis, com Pillow)
 android-tv/               Projeto Android do APK (Kotlin/WebView)
 .github/workflows/        Build automático do APK no GitHub Actions
 docs/COMO-INSTALAR-TV-BOX.md  Passo a passo de instalação + troubleshooting
-data/state.json           Estado salvo (criado ao rodar; não vai pro git)
+data/state.json           Estado do agente — SALVO NO GIT: é a nuvem do modo sem PC
+android-tv/.../assets/    Cópia do painel embutida no APK (gere com scripts/sync-dashboard-assets.js)
 ```
 
 ## ⚠️ Limitações honestas deste exemplo

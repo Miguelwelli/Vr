@@ -49,6 +49,8 @@ body {
 }
 .live-pill.off { background: rgba(248, 113, 113, .14); color: var(--red); border-color: rgba(248, 113, 113, .45); }
 .live-pill.poll { background: rgba(251, 191, 36, .14); color: var(--amber); border-color: rgba(251, 191, 36, .45); }
+.live-pill.cloud { background: rgba(34, 211, 238, .14); color: var(--cyan); border-color: rgba(34, 211, 238, .45); }
+.field-label { display: block; margin: 1.6vh 0 .7vh; color: var(--muted); font-size: clamp(12px, 1.05vw, 18px); }
 .pulse-dot { width: .65em; height: .65em; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: .35; transform: scale(.75);} }
 .clockbox { text-align: right; }

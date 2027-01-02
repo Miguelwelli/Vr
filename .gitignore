@@ -1,6 +1,7 @@
 # Node / servidor
 node_modules/
-data/state.json
+# OBS: data/state.json NÃO fica mais ignorado de propósito — no modo sem PC,
+# ele é o estado publicado na nuvem (GitHub) que a TV lê. Ver README.
 
 # Android / Gradle
 .gradle/
