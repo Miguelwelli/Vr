@@ -74,7 +74,7 @@ struct MGVersoesScreen: View {
                     Text("build \(release.build)")
                         .font(.caption).foregroundStyle(MGHorizon.textMuted)
                     if let published = release.published {
-                        Text(published, style: .medium)
+                        Text(published, format: .dateTime.month(.abbreviated).day())
                             .font(.caption2).foregroundStyle(MGHorizon.textFaint)
                     }
                 }
