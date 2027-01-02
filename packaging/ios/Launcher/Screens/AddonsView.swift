@@ -1,11 +1,41 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AddonsView: View {
     @EnvironmentObject private var store: AddonStore
+    @State private var choosingMod = false
+    @State private var modNotice: String?
 
     var body: some View {
         NavigationStack {
             List {
+                // Jarvis version: importing a mod file is the first thing on
+                // this page, in the launcher the phone actually shows, so the
+                // button cannot be missed below another panel or picker.
+                Section {
+                    Button { choosingMod = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Import Mods").font(.headline)
+                                Text("Choose a .zip or .hmod file")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("launcher-import-mods-button")
+                } footer: {
+                    Text("Imported mods are switched on right away, or the next time Horizon opens.")
+                }
+
                 Picker("Type", selection: $store.kind) {
                     ForEach(AddonKind.allCases) { Text($0.shortTitle).tag($0) }
                 }
@@ -51,6 +81,58 @@ struct AddonsView: View {
                 await store.search()
             }
             .refreshable { await store.search() }
+            .fileImporter(isPresented: $choosingMod, allowedContentTypes: [.item]) { result in
+                switch result {
+                case let .success(url): Task { await importMod(url) }
+                case let .failure(error): modNotice = error.localizedDescription
+                }
+            }
+            .alert("Mods", isPresented: Binding(get: { modNotice != nil }, set: { if !$0 { modNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(modNotice ?? "")
+            }
+        }
+    }
+
+    /// Copy the picked mod into Documents and ask the game to install and
+    /// switch it on. With no game answering yet, the file stays there and
+    /// the engine imports it the next time Horizon opens.
+    private func importMod(_ url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let ext = url.pathExtension.lowercased()
+        guard ext == "zip" || ext == "hmod" else {
+            modNotice = "Choose a .zip or .hmod mod file."
+            return
+        }
+        let name = "horizon-mod-import-\(UUID().uuidString).\(ext)"
+        let destination = GameFolder.documents.appendingPathComponent(name)
+        do {
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true else {
+                modNotice = "Choose a regular file."
+                return
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+        } catch {
+            modNotice = error.localizedDescription
+            return
+        }
+        Haptics.tap()
+        let answer = await Bridge.send("import \(destination.path)")
+        if let error = answer.error {
+            if error.contains("no game is running") {
+                modNotice = "Mod queued. Open Horizon to install and switch it on."
+            } else {
+                Haptics.failed()
+                try? FileManager.default.removeItem(at: destination)
+                modNotice = error
+            }
+        } else {
+            Haptics.done()
+            modNotice = "Mod imported and on."
+            try? FileManager.default.removeItem(at: destination)
         }
     }
 
