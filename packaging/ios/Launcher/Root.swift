@@ -1,5 +1,9 @@
 import SwiftUI
 
+// NOTE: This branch carries the full MG-Horizon launcher redesign on the real iPhone
+// screen (Root.swift + Launcher/Screens + Launcher/Design). CI build runs are triggered
+// by code pushes; a run that fails only in the Rust toolchain setup step is transient
+// and is re-triggered by the next push.
 /// The launcher's own window: the MG Horizon dock (Início, Contas, Mods, Versões,
 /// Servidores, Perfil, Ajustes) over the game. `horizon_launcher_present` (Present.swift)
 /// puts this in a hosting controller once the engine's window is up; Jogar and a failed
