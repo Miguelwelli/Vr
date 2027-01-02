@@ -749,7 +749,6 @@ struct PacksPage: View {
     @State private var query = ""
     @State private var notice: String?
     @State private var requestedDownloads: Set<String> = []
-    @State private var choosingMod = false
     @State private var modNotice: String?
 
     var body: some View {
@@ -829,76 +828,12 @@ struct PacksPage: View {
         } message: {
             Text(notice ?? "")
         }
-        .alert("Mods", isPresented: Binding(get: { modNotice != nil }, set: { if !$0 { modNotice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(modNotice ?? "")
-        }
     }
 
     /// Mods are not resource or shader packs, so they get their own door: import a
     /// .zip or .hmod and the engine installs it and switches it on.
     @ViewBuilder private var modsSection: some View {
-        SectionHeader(title: "Mods", trailing: {
-            Button { choosingMod = true } label: {
-                Label("Import", systemImage: "square.and.arrow.down")
-                    .font(Theme.sans(13)).foregroundStyle(Theme.accentText)
-            }
-            .accessibilityLabel("Import mods")
-        })
-        Text("A mod packs blocks, items, recipes and textures. Java code doesn't run, so mods like Sodium won't do anything.")
-            .font(Theme.sans(11)).foregroundStyle(Theme.textFaint)
-        Button { choosingMod = true } label: {
-            Label("Import Mods", systemImage: "square.and.arrow.down")
-                .font(.body).frame(maxWidth: .infinity, minHeight: 32)
-        }
-        .controlSize(.large)
-        .launcherSecondaryButton()
-        .fileImporter(isPresented: $choosingMod, allowedContentTypes: [.item]) { result in
-            switch result {
-            case let .success(url): Task { await importMod(url) }
-            case let .failure(error): modNotice = error.localizedDescription
-            }
-        }
-    }
-
-    private func importMod(_ url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let ext = url.pathExtension.lowercased()
-        guard ext == "zip" || ext == "hmod" else {
-            modNotice = "Choose a .zip or .hmod mod file."
-            return
-        }
-        let name = "horizon-mod-import-\(UUID().uuidString).\(ext)"
-        let destination = GameFolder.documents.appendingPathComponent(name)
-        do {
-            let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard values.isRegularFile == true else {
-                modNotice = "Choose a regular file."
-                return
-            }
-            try FileManager.default.copyItem(at: url, to: destination)
-        } catch {
-            modNotice = error.localizedDescription
-            return
-        }
-        Haptics.tap()
-        // At the title the engine is up: install now through the bridge, which
-        // also switches the mod on. Otherwise the file waits in Documents and
-        // the engine imports it the next time Horizon opens.
-        if link.ready {
-            let answer = await Bridge.send("import \(destination.path)")
-            if let error = answer.error {
-                modNotice = error
-            } else {
-                Haptics.done()
-                modNotice = "Mod imported and on."
-                try? FileManager.default.removeItem(at: destination)
-            }
-        } else {
-            modNotice = "Mod queued. Open Horizon to install and switch it on."
-        }
+        ModImporter(link: link, notice: $modNotice)
     }
 
     @ViewBuilder private var installedSection: some View {
@@ -1032,5 +967,83 @@ private struct ProjectRow: View {
             .frame(width: 44, height: 44)
         }
         .padding(12)
+    }
+}
+
+/// The door to importing mods: a .zip or .hmod picked from the file picker is
+/// copied into Documents and, when the engine is at the title, installed and
+/// switched on through the bridge. Otherwise the file waits there and the
+/// engine imports and turns it on the next time Horizon opens.
+struct ModImporter: View {
+    @ObservedObject var link: GameLink
+    @Binding var notice: String?
+    @State private var choosing = false
+
+    var body: some View {
+        SectionHeader(title: "Mods", trailing: {
+            Button { choosing = true } label: {
+                Label("Import", systemImage: "square.and.arrow.down")
+                    .font(Theme.sans(13)).foregroundStyle(Theme.accentText)
+            }
+            .accessibilityLabel("Import mods")
+        })
+        Text("A mod packs blocks, items, recipes and textures. Java code doesn't run, so mods like Sodium won't do anything.")
+            .font(Theme.sans(11)).foregroundStyle(Theme.textFaint)
+        Button { choosing = true } label: {
+            Label("Import Mods", systemImage: "square.and.arrow.down")
+                .font(.body).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .controlSize(.large)
+        .launcherSecondaryButton()
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item]) { result in
+            switch result {
+            case let .success(url): Task { await import(url) }
+            case let .failure(error): notice = error.localizedDescription
+            }
+        }
+        .alert("Mods", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(notice ?? "")
+        }
+    }
+
+    private func import(_ url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let ext = url.pathExtension.lowercased()
+        guard ext == "zip" || ext == "hmod" else {
+            notice = "Choose a .zip or .hmod mod file."
+            return
+        }
+        let name = "horizon-mod-import-\(UUID().uuidString).\(ext)"
+        let destination = GameFolder.documents.appendingPathComponent(name)
+        do {
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true else {
+                notice = "Choose a regular file."
+                return
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+        } catch {
+            notice = error.localizedDescription
+            return
+        }
+        Haptics.tap()
+        // At the title the engine is up: install now through the bridge, which
+        // also switches the mod on. Otherwise the file waits in Documents and
+        // the engine imports it the next time Horizon opens.
+        if link.ready {
+            let answer = await Bridge.send("import \(destination.path)")
+            if let error = answer.error {
+                notice = error
+            } else {
+                Haptics.done()
+                notice = "Mod imported and on."
+                try? FileManager.default.removeItem(at: destination)
+            }
+        } else {
+            notice = "Mod queued. Open Horizon to install and switch it on."
+        }
     }
 }
