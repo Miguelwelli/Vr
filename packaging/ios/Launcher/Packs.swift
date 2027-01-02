@@ -997,7 +997,7 @@ struct ModImporter: View {
         .launcherSecondaryButton()
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.item]) { result in
             switch result {
-            case let .success(url): Task { await import(url) }
+            case let .success(url): Task { await importMod(url) }
             case let .failure(error): notice = error.localizedDescription
             }
         }
@@ -1008,7 +1008,7 @@ struct ModImporter: View {
         }
     }
 
-    private func import(_ url: URL) async {
+    private func importMod(_ url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let ext = url.pathExtension.lowercased()
