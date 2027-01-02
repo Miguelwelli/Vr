@@ -460,6 +460,9 @@ impl Game<'_> {
                         &additional,
                     );
                 }
+                Event::ImportMods(paths) => {
+                    super::packs::import_mods(&mut self.ui.options, &paths);
+                }
                 // Horizon's own Add button: the screen picked a hit, the game
                 // owns the folder it lands in.
                 Event::DownloadPack(i) => {

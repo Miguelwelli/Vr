@@ -713,6 +713,9 @@ impl Loading {
                         &additional,
                     );
                 }
+                Event::ImportMods(paths) => {
+                    packs::import_mods(&mut self.menu.options, &paths);
+                }
                 Event::DownloadPack(i) => {
                     let dir = packs::packs_dir();
                     if let Some(screen) = &mut self.menu.options.pack_screen
@@ -1268,6 +1271,12 @@ impl Loading {
                             (batch.width, batch.height),
                         )
                     });
+                let handled = handled
+                    || (self.menu.options_open
+                        && self
+                            .menu
+                            .options
+                            .drop_mod_file(path.clone()));
                 if !handled && let Some(title) = &mut self.menu.title {
                     title.drop_file(path);
                 }

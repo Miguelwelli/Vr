@@ -1057,6 +1057,7 @@ pub(super) fn launcher_loading(
     started: Instant,
 ) -> Result<Loading> {
     let progress = Progress::new();
+    crate::boot_trace::checkpoint("loading: launcher_loading start");
     let (receiver, loader) = if horizon_ios_launcher::waiting() {
         (std::sync::mpsc::channel().1, None)
     } else {
@@ -1071,6 +1072,7 @@ pub(super) fn launcher_loading(
         (receiver, Some(loader))
     };
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;
+    crate::boot_trace::checkpoint("loading: startup menu ready");
     let loading = Loading {
         window: None,
         renderer: None,

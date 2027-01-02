@@ -1339,5 +1339,7 @@
   "horizon.options.menu_navigation": "Menu Navigation",
   "horizon.options.menu_pointer": "Pointer",
   "horizon.screenshot.canceled": "Screenshot canceled",
-  "horizon.screenshot.success_hdr": "Saved screenshot as %s and %s"
+  "horizon.screenshot.success_hdr": "Saved screenshot as %s and %s",
+  "mod.dropConfirm": "Import this mod? It will be installed and switched on.",
+  "mod.copyFailure": "Could not import the mod. Check the file and try again."
 }

@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var editingName = false
     @State private var nameDraft = ""
     @State private var nameRejected = false
+    @State private var homeModNotice: String?
 
     enum Destination: String, CaseIterable, Identifiable {
         case play, packs, settings
@@ -185,6 +186,7 @@ struct HomeView: View {
     private var home: some View {
         VStack(alignment: .leading, spacing: 28) {
             launchPanel
+            ModImporter(link: link, notice: $homeModNotice)
             if needsFiles {
                 GameFilesCard(download: download, missing: true, repairing: link.repairingGameFiles,
                               setupHelp: { link.requestingGameFiles = true }, retryLoader: link.retryInstalledFiles)

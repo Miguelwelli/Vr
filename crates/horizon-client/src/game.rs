@@ -11332,7 +11332,9 @@ pub(crate) fn run_with(
     options: Options,
     native: horizon_mod_package::runtime::Runtime,
 ) -> Result<()> {
+    crate::boot_trace::checkpoint("run: start");
     let mut options = Options::read(options)?;
+    crate::boot_trace::checkpoint("run: options read");
     options.mods.native = Arc::new(native);
     // The PC half of a phone import: one command, one archive, no window, no GPU. It is the game's own
     // binary because it is the game that decides what the archive means (`horizon_client::import`), and
@@ -11376,7 +11378,9 @@ pub(crate) fn run_with(
     {
         return Ok(());
     }
+    crate::boot_trace::checkpoint("run: preflight done");
     native_hooks::install_block_contact_hooks();
+    crate::boot_trace::checkpoint("run: contact hooks installed");
     // Before any worker starts: on Linux they go behind the server thread
     // and the render thread.
     horizon_threads::put_helpers_behind();
@@ -11410,6 +11414,7 @@ pub(crate) fn run_with(
     {
         horizon_client::spans::record_here(true);
     }
+    crate::boot_trace::checkpoint("run: before vanilla_root");
     let vanilla_root = options.resources.clone();
     // Saves from before 1.13 upgrade with vanilla's tables, prepared from the player's jar.
     horizon_world::datafix::set_resources(
@@ -11429,9 +11434,25 @@ pub(crate) fn run_with(
         }
         return Err(error.into());
     }
+    crate::boot_trace::checkpoint("run: resources checked");
     let _retirement = ProcessResourceRetirement {
         home: std::env::current_dir()?,
     };
+    crate::boot_trace::checkpoint("run: retirement armed");
+    // A phone with no game files waits for them on the import/download screen before any step
+    // that reads the prepared resources: install_registration_data below would fail on the
+    // missing registries.json and exit silently. Go straight to the loading screen, which starts
+    // the download and restarts the game once the files are in.
+    if import_loading_screen(&options)
+        && !vanilla_root
+            .join(horizon_client::import::Kind::Resources.marker())
+            .is_file()
+    {
+        crate::boot_trace::checkpoint("run: no game files, going to import screen");
+        let early_settings = Settings::load(&Game::options_path());
+        return run_loading(options, early_settings, vanilla_root, None, started);
+    }
+    crate::boot_trace::checkpoint("run: before settings load");
     let mut early_settings = Settings::load(&Game::options_path());
     options
         .mods
@@ -11439,19 +11460,27 @@ pub(crate) fn run_with(
     options
         .mods
         .select(&std::env::current_dir()?, &early_settings.mods.enabled);
+    crate::boot_trace::checkpoint("run: settings and mods selected");
     let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);
+    crate::boot_trace::checkpoint("run: before install_packages");
     api_values::install_packages(options.mods.native.packages(), &options.mods.selected)?;
+    crate::boot_trace::checkpoint("run: packages installed");
     mods::install_registration_data(&vanilla_root)?;
+    crate::boot_trace::checkpoint("run: registration data installed");
     {
         use mod_api::__private::game::RegistrationContextNew;
         let context = mod_api::RegistrationContext::new();
         let inventory: Vec<_> = context.mods().iter().cloned().collect();
         crate::entry::initialize_code(&inventory);
     }
+    crate::boot_trace::checkpoint("run: before seal");
     horizon_engine_slots::seal().expect("engine registration seals once at startup");
+    crate::boot_trace::checkpoint("run: sealed");
     arm_points!();
     mod_phase.advance(mod_api::__private::ModPhase::Registration)?;
+    crate::boot_trace::checkpoint("run: registration phase done");
     crate::game::part_admission::admit_parts(mod_api::__private::mods())?;
+    crate::boot_trace::checkpoint("run: parts admitted");
     // The structure types those mods registered, handed to the engine before
     // any world opens, as its StructureRegistry reads them.
     if horizon_world::worldgen::structure::mod_types::install_mod_structure_types(
@@ -11517,7 +11546,10 @@ pub(crate) fn run_with(
     // shared resources.
     Behaviours::set_cache_dir(std::env::current_dir()?.join(".horizon-cache"));
     if !synchronous_startup(&options) {
-        return run_loading(options, early_settings, vanilla_root, None, started);
+        crate::boot_trace::checkpoint("run: before loading screen");
+        let result = run_loading(options, early_settings, vanilla_root, None, started);
+        crate::boot_trace::checkpoint("run: loading screen done");
+        return result;
     }
     let mut pack_error = None;
     let content = mods::prepare_content(

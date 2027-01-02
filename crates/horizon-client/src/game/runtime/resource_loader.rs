@@ -277,6 +277,7 @@ pub(super) fn run_loading(
     pack_error: Option<String>,
     started: Instant,
 ) -> Result<()> {
+    crate::boot_trace::checkpoint("loading: start");
     let loading = super::loading_screen::launcher_loading(
         options,
         settings,
@@ -284,8 +285,11 @@ pub(super) fn run_loading(
         pack_error,
         started,
     )?;
+    crate::boot_trace::checkpoint("loading: menu ready");
     let mut app = App::Loading(Box::new(loading));
+    crate::boot_trace::checkpoint("loading: before event loop");
     let result = super::loading_screen::event_loop()?.run_app(&mut app);
+    crate::boot_trace::checkpoint("loading: event loop done");
     narrator::stop();
     match &mut app {
         // Ready: splitscreen around P1's game.

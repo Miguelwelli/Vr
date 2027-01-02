@@ -22,6 +22,20 @@ impl OptionsUi {
         }
         true
     }
+    /// Whether the Mods screen is open.
+    pub fn mods_open(&self) -> bool {
+        self.page() == Page::Mods
+    }
+    /// Returns whether the Mods screen owns this drop; it joins the pending import confirmation.
+    pub fn drop_mod_file(&mut self, path: std::path::PathBuf) -> bool {
+        if !self.mods_open() {
+            return false;
+        }
+        if let Some(screen) = &mut self.mods_screen {
+            screen.drop_file(path);
+        }
+        true
+    }
     /// The packs in `resourcepacks/` changed while the pack screen is open
     /// (`PackSelectionScreen`'s directory watcher): the screen is made again over
     /// `infos`, keeping the selection made on it so far.

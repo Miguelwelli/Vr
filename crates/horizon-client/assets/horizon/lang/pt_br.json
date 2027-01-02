@@ -1309,5 +1309,7 @@
   "Target FPS": "FPS Alvo",
   "horizon.attribute.modifier.disabled": "%s: Desativado",
   "horizon.attribute.modifier.enabled": "%s: Ativado",
-  "horizon.attribute.modifier.invalid": "%s: não válido"
+  "horizon.attribute.modifier.invalid": "%s: não válido",
+  "mod.dropConfirm": "Importar este mod? Ele será instalado e ativado.",
+  "mod.copyFailure": "Não foi possível importar o mod. Verifique o arquivo e tente novamente."
 }

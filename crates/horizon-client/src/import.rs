@@ -127,10 +127,12 @@ pub enum Kind {
     World,
     /// One resource pack, which stays an archive rather than being unpacked.
     ResourcePack,
+    /// One content mod: `horizon-mod.toml` and its files, unpacked into the mods folder.
+    Mod,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Resources, Kind::World, Kind::ResourcePack];
+    pub const ALL: [Kind; 4] = [Kind::Resources, Kind::World, Kind::ResourcePack, Kind::Mod];
 
     /// The entry that identifies this kind, wherever the archive puts it.
     pub fn marker(self) -> &'static str {
@@ -138,6 +140,7 @@ impl Kind {
             Kind::Resources => "horizon-resources.json",
             Kind::World => "level.dat",
             Kind::ResourcePack => "pack.mcmeta",
+            Kind::Mod => "horizon-mod.toml",
         }
     }
 
@@ -150,6 +153,7 @@ impl Kind {
             Kind::Resources => "game files",
             Kind::World => "world",
             Kind::ResourcePack => "resource pack",
+            Kind::Mod => "mod",
         }
     }
 
@@ -159,6 +163,7 @@ impl Kind {
             Kind::Resources => "resources",
             Kind::World => "saves",
             Kind::ResourcePack => "resourcepacks",
+            Kind::Mod => "horizon-mods",
         }
     }
 }
@@ -716,6 +721,48 @@ impl Pack {
                 consume_installed_archive(&archive);
                 (dest, files, bytes)
             }
+            // A mod is unpacked into the mods folder, validated against its manifest, and turned on
+            // in the player's mod list so it runs the next time the game starts.
+            Kind::Mod => {
+                use horizon_mod_package::{Package, mod_list::ModList};
+                let scratch = home.join("mod.unpacking");
+                clear_mod_slot(&scratch)?;
+                let (files, bytes) = self.unpack(&scratch, &wanted)?;
+                let staged = home.join("mod.staged");
+                let staging = (|| -> Result<()> {
+                    if !wanted() {
+                        return Err("the import was cancelled".into());
+                    }
+                    clear_mod_slot(&staged)?;
+                    fs::rename(&scratch, &staged)?;
+                    Ok(())
+                })();
+                if staging.is_err() {
+                    let _ = fs::remove_dir_all(&scratch);
+                }
+                staging?;
+                // Validate the manifest before it reaches the mods folder, and read its id.
+                let package = Package::read(&staged)
+                    .map_err(|error| format!("the mod is not a valid Horizon mod: {error}"))?;
+                let id = package.manifest.id.clone();
+                let dest = home.join(folder).join(&self.item);
+                let staging = (|| -> Result<()> {
+                    clear_mod_slot(&dest)?;
+                    publish(&staged, &dest, |from, to| fs::rename(from, to))?;
+                    Ok(())
+                })();
+                if staging.is_err() {
+                    let _ = fs::remove_dir_all(&staged);
+                }
+                staging?;
+                // Turn the imported mod on, so it is ready the next time the game starts.
+                let mut list = ModList::load(home);
+                list.enabled.insert(id.clone());
+                list.save(home);
+                log::info!("Horizon: imported mod {id}, on for the next start");
+                consume_installed_archive(&archive);
+                (dest, files, bytes)
+            }
         };
         Ok(Installed {
             kind: self.kind,
@@ -729,6 +776,12 @@ impl Pack {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// Remove the one private mod extraction tree left by a failed or interrupted mod import.
+fn clear_mod_slot(slot: &Path) -> Result<()> {
+    let _ = fs::remove_dir_all(slot);
+    Ok(())
 }
 
 /// Remove the one private extraction tree left by a failed or interrupted world import.
@@ -1296,10 +1349,11 @@ fn write_tree(
 }
 
 fn is_manual_zip(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-        && path.is_file()
-        && !download::reserved_archive(path)
+    let is_archive = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("hmod"))
+        && path.is_file();
+    is_archive && !download::reserved_archive(path)
 }
 
 fn manual_zips_in_import_order(home: &Path) -> Vec<PathBuf> {
