@@ -94,7 +94,7 @@ struct AccountsView: View {
 }
 
 /// Device-code sign-in: show the code, copy it and open microsoft.com/link, then wait.
-private struct SignInSheet: View {
+struct SignInSheet: View {
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.openURL) private var openURL
     let close: () -> Void

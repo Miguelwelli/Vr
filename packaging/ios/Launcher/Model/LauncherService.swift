@@ -13,6 +13,10 @@ struct LaunchSettings: Codable, Equatable, Sendable {
     var toggleSprint = false
     var hotbarOffset: Double = 0
     var hapticsEnabled = true
+    /// The HUD the launcher asks for: the normal one or a simplified one. Persisted
+    /// here; the engine-side rendering of the simple HUD is not wired yet, so the
+    /// Controles screen flags it as a stored preference pending engine support.
+    var simpleHUD = false
 }
 
 enum InstallEvent: Sendable {

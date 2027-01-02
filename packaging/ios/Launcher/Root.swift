@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// The launcher's own window: Play, Add-ons, Search and Settings over the game.
-/// `horizon_launcher_present` (Present.swift) puts this in a hosting controller once the engine's
-/// window is up; Play and a failed start are the two ways back to the game under it.
+/// The launcher's own window: the MG Horizon dock (Início, Contas, Mods, Versões,
+/// Servidores, Perfil, Ajustes) over the game. `horizon_launcher_present` (Present.swift)
+/// puts this in a hosting controller once the engine's window is up; Jogar and a failed
+/// start are the two ways back to the game under it.
 struct LauncherRoot: View {
     @StateObject private var store = LauncherStore()
     @StateObject private var addons = AddonStore()
     @StateObject private var updates = UpdateChecker()
     @StateObject private var accounts = AccountStore()
+    @StateObject private var mods = ModStore()
+    @StateObject private var permissions = ModPermissionStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -16,6 +19,8 @@ struct LauncherRoot: View {
             .environmentObject(addons)
             .environmentObject(updates)
             .environmentObject(accounts)
+            .environmentObject(mods)
+            .environmentObject(permissions)
             .tint(.ember)
             .task { await store.load() }
             .task { handOverAccounts() }
@@ -47,39 +52,46 @@ struct LauncherRoot: View {
     }
 }
 
-enum AppTab: Hashable { case play, addons, settings, search }
-
+/// The MG Horizon launcher's root: a single dock of seven destinations over the
+/// wallpaper, with the top bar fixed above and the dock fixed below. Switching dock
+/// items swaps the content without moving the dock or the top bar. The loading screen
+/// (shown the moment Jogar is tapped) is a full-screen cover with no dock.
 struct RootView: View {
     @EnvironmentObject private var store: LauncherStore
-    @State private var tab: AppTab = .play
+    @State private var dock: MGDock = .inicio
 
     var body: some View {
-        // The banner is a sibling layer above the TabView, not an overlay on it,
-        // so its buttons and swipe get touches before the tab bar's own views.
         ZStack(alignment: .top) {
-            tabs
+            content
             UpdateBannerLayer()
                 .zIndex(1)
         }
+        // The loading screen covers everything — wallpaper, top bar and dock — for as
+        // long as the game is starting. The engine's commit dismisses the launcher.
+        .fullScreenCover(isPresented: .constant(store.isLaunching)) {
+            MGLoadingScreen()
+        }
+        .alert("Não foi possível iniciar o jogo",
+               isPresented: Binding(get: { store.launchError != nil }, set: { if !$0 { store.launchError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.launchError ?? "")
+        }
     }
 
-    private var tabs: some View {
-        TabView(selection: $tab) {
-            PlayView()
-                .tabItem { Label("Play", systemImage: "play.fill") }
-                .tag(AppTab.play)
-            AddonsView()
-                .tabItem { Label("Add-ons", systemImage: "puzzlepiece.extension.fill") }
-                .tag(AppTab.addons)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                .tag(AppTab.settings)
-            SearchView(openSettings: { tab = .settings })
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
+    @ViewBuilder private var content: some View {
+        ZStack {
+            MGBackground()
+            VStack(spacing: 0) {
+                MGTopBar(version: store.game?.id ?? "26.3")
+                screen
+                Spacer(minLength: 0)
+                MGDockBar(selection: $dock)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
         }
-        // The download's own bar sits above the tab bar while it runs; iOS 26's
-        // `tabViewBottomAccessory` is the same idea, and this works on every release.
+        // The game-download bar floats above the dock while a download runs.
         .safeAreaInset(edge: .bottom) {
             if store.install?.isActive == true {
                 DownloadAccessory()
@@ -87,11 +99,17 @@ struct RootView: View {
                     .background(.bar)
             }
         }
-        .alert("Couldn't start the game",
-               isPresented: Binding(get: { store.launchError != nil }, set: { if !$0 { store.launchError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.launchError ?? "")
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch dock {
+        case .inicio: MGInicioScreen()
+        case .contas: MGContasScreen()
+        case .mods: MGModsScreen()
+        case .versoes: MGVersoesScreen()
+        case .servidores: MGServidoresScreen()
+        case .perfil: MGPerfilScreen()
+        case .ajustes: MGAjustesScreen()
         }
     }
 }

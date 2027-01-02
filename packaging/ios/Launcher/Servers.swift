@@ -95,7 +95,7 @@ struct ServersPage: View {
     }
 }
 
-private struct ServerRow: View {
+struct ServerRow: View {
     let server: Server
     let status: ServerStatus?
     let join: () -> Void
@@ -195,7 +195,7 @@ private struct ServerRow: View {
     }
 }
 
-private struct AddServerSheet: View {
+struct AddServerSheet: View {
     let add: (String, String) -> Void
     @State private var name = "Minecraft Server"
     @State private var address = ""

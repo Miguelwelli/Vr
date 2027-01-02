@@ -33,6 +33,11 @@ final class RealLauncherService: LauncherService {
         set { game.problem = newValue }
     }
 
+    /// The single GameLink this service owns. The launcher's root uses it for the
+    /// servers list and to keep the engine's phase current, so every screen shares
+    /// one bridge to the game under it.
+    var link: GameLink { game }
+
     func fetchGame() async throws -> GameVersion {
         await game.refresh()
         return GameVersion(id: game.version,
