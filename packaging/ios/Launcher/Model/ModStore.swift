@@ -65,7 +65,7 @@ final class ModStore: ObservableObject {
         return Set(text.lines()
             .filter { $0.hasSuffix(":true") }
             .compactMap { $0.prefix(while: { $0 != ":" }).dropFirst(4).trimmingCharacters(in: .whitespaces) }
-            .map(String.init))
+            .map { String($0) })
     }
 
     /// List every mod folder that carries a `horizon-mod.toml`, with its manifest fields.
